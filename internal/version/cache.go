@@ -61,7 +61,21 @@ func SaveCache(entry *CacheEntry) error {
 		return err
 	}
 
-	return os.WriteFile(path, data, 0644)
+	// CLI refresh workers and the monitor may finish checks together. Publish
+	// a complete cache entry so readers never see a partially written file.
+	f, err := os.CreateTemp(dir, ".version-cache-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // IsCacheValid checks if cache exists and is not expired.

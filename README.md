@@ -169,20 +169,18 @@ td/
 ├── internal/
 │   ├── db/          # SQLite persistence layer (schema.go defines tables)
 │   ├── models/      # Issue, Log, Handoff, WorkSession domain types
-│   ├── session/     # Session ID management (.todos/session file)
+│   ├── session/     # DB-backed sessions (branch + agent scoped)
 │   ├── git/         # Git state tracking (SHA, branch, dirty files)
-│   ├── output/      # Formatters for terminal output
-│   └── tui/         # Bubble Tea monitor dashboard
+│   └── output/      # Formatters for terminal output
+├── pkg/monitor/     # Bubble Tea monitor dashboard
 └── .todos/          # Local SQLite database + session state
 ```
 
 **Data Flow**:
 
-1. Commands (cmd/) → Database layer (internal/db/) → SQLite (.todos/db.sqlite)
+1. Commands (cmd/) → Database layer (internal/db/) → SQLite (.todos/issues.db)
 2. Git integration captures snapshots at start/handoff
 3. Session manager auto-rotates context IDs based on terminal/agent identity
-
-See [SPEC.md](./SPEC.md) for detailed schemas and workflows.
 
 ## Development
 

@@ -16,6 +16,7 @@ import (
 	"github.com/marcus/td/internal/session"
 	"github.com/marcus/td/internal/suggest"
 	"github.com/marcus/td/internal/syncclient"
+	"github.com/marcus/td/internal/version"
 	"github.com/marcus/td/internal/workdir"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -75,6 +76,14 @@ func initLogFile() *os.File {
 var errSilentExit = errors.New("td: silent exit")
 
 func Execute() {
+	// This worker only refreshes the version cache, without project, sync, or
+	// analytics hooks. CheckAsync applies the usual cache TTL and HTTP timeout.
+	if len(os.Args) == 2 && os.Args[1] == updateCacheArg {
+		_ = version.CheckAsync(versionStr)()
+		return
+	}
+	automaticUpdateCheck(startUpdateCacheRefresh)
+
 	if f := initLogFile(); f != nil {
 		defer func() { _ = f.Close() }()
 	}
