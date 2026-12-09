@@ -78,7 +78,7 @@ var (
 
 	configKeyDescriptions = map[string]string{
 		"sync.url":                "Sync server base URL",
-		"sync.enabled":            "Enable or disable sync (true/false)",
+		"sync.enabled":            "Legacy sync flag (use sync.auto.enabled for auto-sync)",
 		"sync.auto.enabled":       "Enable or disable automatic sync (true/false)",
 		"sync.auto.debounce":      "Debounce duration after mutations (e.g. 3s)",
 		"sync.auto.interval":      "Periodic background sync interval (e.g. 5m)",
@@ -580,8 +580,11 @@ func completeUnlinkArgs(cmd *cobra.Command, args []string, toComplete string) ([
 			if err == nil && len(files) > 0 {
 				var out []string
 				for _, f := range files {
+					if strings.ContainsAny(f.FilePath, "\t\r\n") {
+						continue
+					}
 					if strings.HasPrefix(f.FilePath, toComplete) {
-						out = append(out, f.FilePath+"\t"+string(f.Role))
+						out = append(out, f.FilePath+"\t"+sanitizeCompletionDesc(string(f.Role)))
 					}
 				}
 				return out, cobra.ShellCompDirectiveNoFileComp
@@ -638,6 +641,9 @@ func completeBoards(cmd *cobra.Command, toComplete string, includeBuiltin bool) 
 	lowerPrefix := strings.ToLower(toComplete)
 	for _, b := range boards {
 		if !includeBuiltin && b.IsBuiltin {
+			continue
+		}
+		if strings.ContainsAny(b.Name, "\t\r\n") {
 			continue
 		}
 		if toComplete != "" && !strings.HasPrefix(strings.ToLower(b.Name), lowerPrefix) {
@@ -823,6 +829,9 @@ func completeLabelsFlag(cmd *cobra.Command, args []string, toComplete string) ([
 	lowerLast := strings.ToLower(last)
 	out := make([]string, 0, len(labels))
 	for _, label := range labels {
+		if strings.ContainsAny(label, "\t\r\n") {
+			continue
+		}
 		if used != nil && used[strings.ToLower(label)] {
 			continue
 		}
