@@ -61,7 +61,11 @@ func TestWriteLocker_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numIterations; j++ {
 				locker := newWriteLocker(dir)
-				if err := locker.acquire(5 * time.Second); err != nil {
+				// The polled flock is not fair: under a loaded machine one
+				// goroutine can starve past a few seconds. This test checks
+				// mutual exclusion (the counter), not latency, so the budget
+				// is generous enough not to flake under parallel package runs.
+				if err := locker.acquire(60 * time.Second); err != nil {
 					t.Errorf("acquire failed: %v", err)
 					return
 				}
