@@ -289,7 +289,7 @@ func isTDQQuery(q string) bool {
 		" = ", " != ", " ~ ", " !~ ",
 		" < ", " > ", " <= ", " >= ",
 		" AND ", " OR ", "NOT ",
-		"has(", "is(", "any(", "blocks(", "blocked_by(", "descendant_of(",
+		"has(", "is(", "any(", "blocks(", "blocked_by(", "descendant_of(", "rework(",
 		"log.", "comment.", "handoff.", "file.",
 		"@me", "EMPTY",
 		"sort:", // Sort prefix is considered TDQ
@@ -403,7 +403,9 @@ func fetchTaskListWithMode(database *db.DB, sessionID string, searchQuery, searc
 			for _, issue := range allIssues {
 				switch issue.Status {
 				case models.StatusOpen:
-					if isBlockedByDeps(issue.ID) {
+					if rejectedIDs[issue.ID] {
+						data.NeedsRework = append(data.NeedsRework, issue)
+					} else if isBlockedByDeps(issue.ID) {
 						data.Blocked = append(data.Blocked, issue)
 					} else {
 						data.Ready = append(data.Ready, issue)
@@ -459,7 +461,9 @@ func fetchTaskListWithMode(database *db.DB, sessionID string, searchQuery, searc
 	// Separate open issues into ready vs blocked-by-dependency
 	var blockedByDep []models.Issue
 	for _, issue := range openIssues {
-		if isBlockedByDeps(issue.ID) {
+		if rejectedIDs[issue.ID] {
+			data.NeedsRework = append(data.NeedsRework, issue)
+		} else if isBlockedByDeps(issue.ID) {
 			blockedByDep = append(blockedByDep, issue)
 		} else {
 			data.Ready = append(data.Ready, issue)
@@ -701,7 +705,9 @@ func ComputeBoardIssueCategories(database *db.DB, issues []models.BoardIssueView
 
 		switch issue.Status {
 		case models.StatusOpen:
-			if isBlockedByDeps(issue.ID) {
+			if rejectedIDs[issue.ID] {
+				category = CategoryNeedsRework
+			} else if isBlockedByDeps(issue.ID) {
 				category = CategoryBlocked
 			} else {
 				category = CategoryReady

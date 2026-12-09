@@ -19,6 +19,7 @@ type ExportedCommand struct {
 
 // contextToSidecar maps TD contexts to sidecar context names.
 var contextToSidecar = map[Context]string{
+	ContextTaskAction:        "td-task-action",
 	ContextGlobal:            "td-global",
 	ContextMain:              "td-monitor",
 	ContextModal:             "td-modal",
@@ -45,6 +46,12 @@ var commandMetadata = map[Command]struct {
 	Description string
 	Priority    int
 }{
+	CmdTaskActions:  {"Actions", "Task actions and quick status", 1},
+	CmdRejectIssue:  {"Reject", "Reject with a reason", 2},
+	CmdStartIssue:   {"Start", "Start work", 3},
+	CmdBlockIssue:   {"Block", "Block issue", 3},
+	CmdUnblockIssue: {"Unblock", "Unblock issue", 3},
+
 	// High priority - always in footer (P1)
 	CmdOpenDetails:   {"Details", "Open issue details", 1},
 	CmdApprove:       {"Approve", "Approve issue", 1},
@@ -128,6 +135,7 @@ var commandMetadata = map[Command]struct {
 	CmdOpenKanban:             {"Kanban", "Open kanban view", 2},
 	CmdCloseKanban:            {"Close", "Close kanban view", 3},
 	CmdToggleKanbanFullscreen: {"Fullscreen", "Toggle fullscreen kanban", 2},
+	CmdTogglePanelZoom:        {"Zoom", "Toggle panel zoom", 1},
 }
 
 // ExportBindings returns all bindings in a format sidecar can consume.

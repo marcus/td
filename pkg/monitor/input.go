@@ -693,6 +693,13 @@ func (m Model) panelHeight(panel Panel) int {
 	}
 	availableHeight := m.Height - footerHeight - searchBarHeight
 
+	if m.PanelZoomed {
+		if panel == m.ZoomedPanel {
+			return availableHeight
+		}
+		return 0
+	}
+
 	// Get panel height based on dynamic pane ratios
 	// IMPORTANT: Must match renderView() calculation exactly, including rounding behavior
 	panel0 := int(float64(availableHeight) * m.PaneHeights[0])
@@ -794,13 +801,22 @@ func (m *Model) updatePanelBounds() {
 	availableHeight := m.Height - footerHeight - searchBarHeight
 
 	// Calculate panel heights from ratios
-	panelHeights := [3]int{
-		int(float64(availableHeight) * m.PaneHeights[0]),
-		int(float64(availableHeight) * m.PaneHeights[1]),
-		int(float64(availableHeight) * m.PaneHeights[2]),
+	var panelHeights [3]int
+	if m.PanelZoomed {
+		for i := range panelHeights {
+			if Panel(i) == m.ZoomedPanel {
+				panelHeights[i] = availableHeight
+			}
+		}
+	} else {
+		panelHeights = [3]int{
+			int(float64(availableHeight) * m.PaneHeights[0]),
+			int(float64(availableHeight) * m.PaneHeights[1]),
+			int(float64(availableHeight) * m.PaneHeights[2]),
+		}
+		// Adjust last panel to absorb rounding errors
+		panelHeights[2] = availableHeight - panelHeights[0] - panelHeights[1]
 	}
-	// Adjust last panel to absorb rounding errors
-	panelHeights[2] = availableHeight - panelHeights[0] - panelHeights[1]
 
 	// Calculate Y positions for each panel (stacked vertically)
 	// Order: search bar (optional) → Current Work → Task List → Activity → footer
@@ -820,6 +836,9 @@ func (m *Model) updatePanelBounds() {
 	m.DividerBounds[1] = Rect{X: 0, Y: y - 1, W: m.Width, H: 3}
 
 	m.PanelBounds[PanelActivity] = Rect{X: 0, Y: y, W: m.Width, H: panelHeights[2]}
+	if m.PanelZoomed {
+		m.DividerBounds = [2]Rect{}
+	}
 }
 
 // handleMouse processes mouse events for panel selection and row clicking
@@ -844,6 +863,24 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		isRelease = true
 	case tea.MouseWheelMsg:
+	}
+
+	if m.TaskAction != nil {
+		if !m.TaskAction.Reject && isLeftClick {
+			region := m.TaskAction.Mouse.HitMap.Test(mouseEvent.X, mouseEvent.Y)
+			if region != nil && region.ID == "actions" {
+				index := mouseEvent.Y - region.Rect.Y
+				if index >= 0 && index < len(m.TaskAction.Items) {
+					m.TaskAction.Cursor = index
+					return m.handleTaskAction(m.TaskAction.Items[index].ID)
+				}
+			}
+		}
+		action := m.TaskAction.Modal.HandleMouse(msg, m.TaskAction.Mouse)
+		if action != "" {
+			return m.handleTaskAction(action)
+		}
+		return m, nil
 	}
 
 	// Handle mouse wheel scroll in modals/overlays
@@ -1123,7 +1160,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Ignore other mouse events when modals/overlays are open
-	if m.ModalOpen() || m.ActivityDetailOpen || m.StatsOpen || m.HandoffsOpen || m.ConfirmOpen || m.CloseConfirmOpen || m.SelfReviewConfirmOpen || m.RecordReviewOpen || m.FormOpen || m.BoardPickerOpen || m.BoardEditorOpen || m.HelpOpen || m.ShowTDQHelp || m.GettingStartedOpen || m.SyncPromptOpen {
+	if m.TaskAction != nil || m.ModalOpen() || m.ActivityDetailOpen || m.StatsOpen || m.HandoffsOpen || m.ConfirmOpen || m.CloseConfirmOpen || m.SelfReviewConfirmOpen || m.RecordReviewOpen || m.FormOpen || m.BoardPickerOpen || m.BoardEditorOpen || m.HelpOpen || m.ShowTDQHelp || m.GettingStartedOpen || m.SyncPromptOpen {
 		return m, nil
 	}
 
@@ -1470,8 +1507,7 @@ func (m Model) handleMouseClick(x, y int) (tea.Model, tea.Cmd) {
 
 	// Click on panel: activate it
 	if m.ActivePanel != panel {
-		m.ActivePanel = panel
-		m.clampCursor(panel)
+		m.setFocusPanel(panel)
 		m.ScrollIndependent[panel] = false
 		m.ensureCursorVisible(panel)
 	}

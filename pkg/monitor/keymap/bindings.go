@@ -412,6 +412,23 @@ func DefaultBindings() []Binding {
 		{Key: "up", Command: CmdCursorUp, Context: ContextKanban, Description: "Move up in column"},
 		{Key: "enter", Command: CmdOpenDetails, Context: ContextKanban, Description: "Open issue details"},
 		{Key: "f", Command: CmdToggleKanbanFullscreen, Context: ContextKanban, Description: "Toggle fullscreen"},
+
+		// Task actions expose quick status without displacing s:stats.
+		{Key: ".", Command: CmdTaskActions, Context: ContextMain, Description: "Task actions / quick status"},
+		{Key: ".", Command: CmdTaskActions, Context: ContextBoard, Description: "Task actions / quick status"},
+		{Key: ".", Command: CmdTaskActions, Context: ContextModal, Description: "Task actions / quick status"},
+		{Key: ".", Command: CmdTaskActions, Context: ContextEpicTasks, Description: "Task actions / quick status"},
+		{Key: ".", Command: CmdTaskActions, Context: ContextKanban, Description: "Task actions / quick status"},
+		{Key: "!", Command: CmdRejectIssue, Context: ContextMain, Description: "Reject with reason"},
+		{Key: "!", Command: CmdRejectIssue, Context: ContextBoard, Description: "Reject with reason"},
+		{Key: "!", Command: CmdRejectIssue, Context: ContextModal, Description: "Reject with reason"},
+		{Key: "!", Command: CmdRejectIssue, Context: ContextEpicTasks, Description: "Reject with reason"},
+		{Key: "!", Command: CmdRejectIssue, Context: ContextKanban, Description: "Reject with reason"},
+		{Key: "esc", Command: CmdCancel, Context: ContextTaskAction, Description: "Cancel task action"},
+
+		// Panel zoom
+		{Key: "z", Command: CmdTogglePanelZoom, Context: ContextMain, Description: "Toggle panel zoom"},
+		{Key: "z", Command: CmdTogglePanelZoom, Context: ContextBoard, Description: "Toggle panel zoom"},
 	}
 }
 

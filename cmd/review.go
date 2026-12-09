@@ -1503,17 +1503,9 @@ Supports bulk operations:
 				continue
 			}
 
-			// Update issue: reset to open so td next can pick it up again.
-			// Step 2 clears reviewer_session / reviewed_at / review_requested_by_session
-			// and supersedes any active approval review so a later re-review
-			// cycle does not inherit a stale approval or requester stamp.
-			issue.Status = models.StatusOpen
-			issue.ImplementerSession = ""
-			issue.ReviewerSession = ""
-			issue.ReviewedAt = nil
-			issue.ReviewRequestedBySession = ""
+			reason := approvalReason(cmd)
 
-			if err := database.UpdateIssueLoggedIfStatus(issue, models.StatusInReview, sess.ID, models.ActionReject); err != nil {
+			if err := database.RejectIssue(issue, sess.ID, reason); err != nil {
 				if jsonOutput {
 					output.JSONError(output.ErrCodeDatabaseError, err.Error())
 				} else {
@@ -1521,22 +1513,6 @@ Supports bulk operations:
 				}
 				failed++
 				continue
-			}
-
-			// Log (supports --reason, --message, --comment, --note, --notes)
-			reason := approvalReason(cmd)
-			logMsg := "Rejected"
-			if reason != "" {
-				logMsg = "Rejected: " + reason
-			}
-
-			if err := database.AddLog(&models.Log{
-				IssueID:   issueID,
-				SessionID: sess.ID,
-				Message:   logMsg,
-				Type:      models.LogTypeProgress,
-			}); err != nil {
-				output.Warning("add log failed: %v", err)
 			}
 
 			if jsonOutput {

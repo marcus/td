@@ -90,6 +90,9 @@ func (m *Model) rethemeDeclarativeModals(theme Theme) {
 		m.BoardPickerModal,
 		m.BoardEditorModal,
 	}
+	if m.TaskAction != nil {
+		modals = append(modals, m.TaskAction.Modal)
+	}
 	for _, current := range modals {
 		if current != nil {
 			current.SetTheme(value)

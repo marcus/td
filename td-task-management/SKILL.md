@@ -133,6 +133,9 @@ td context td-a1b2  # Refresh context when blocker resolves
 
 ## Commands by Category
 
+Use the canonical verbs below in prompts and scripts. Existing aliases remain
+compatible; `td <command> --help` lists them.
+
 ### Checking Status
 - `td usage` - Current state, reviews, next steps
 - `td usage -q` - Compact current state
@@ -157,11 +160,13 @@ td context td-a1b2  # Refresh context when blocker resolves
 ### Reviews
 - `td review <id>` - Submit for review
 - `td reviewable` - Issues you can review
-- `td approve <id> --reason "..."` - Approve an independent review
-- `td approve <id> --reviewed-by "<who>"` - Record who reviewed it when that is not you (trusted mode)
-- `td approve <id> --self-review --reason "..."` - Acknowledge and record a trusted-mode self-review
-- `td approve <id> --record-only --reason "..."` - Attest without closing; any session closes after
+- `td approve <id>` - Approve and close reviewed work
 - `td reject <id> --reason "..."` - Reject
+
+Approval options: use `--reason "..."` for an independent review,
+`--reviewed-by "<who>"` to credit another reviewer in trusted mode, or
+`--self-review --reason "..."` for a genuine self-review. Add `--record-only`
+to attest without closing.
 
 ### Creating/Managing Issues
 - `td create "title" --type feature --priority P1` - Create
@@ -170,6 +175,9 @@ td context td-a1b2  # Refresh context when blocker resolves
 - `td list` - List all
 - `td list --status in_progress` - Filter by status
 - `td block <id>` - Mark as blocked
+- `td unblock <id>` - Return blocked work to open
+- `td close <id>` - Admin close (duplicates, won't-fix, cleanup)
+- `td reopen <id>` - Return closed work to open
 - `td delete <id>` - Delete
 
 ### File Tracking
@@ -177,7 +185,8 @@ td context td-a1b2  # Refresh context when blocker resolves
 - `td files <id>` - Show file changes
 
 ### Other
-- `td monitor` - Live dashboard
+- `td doctor --check` - Report setup and sync health (`--yes` repairs local setup)
+- `td monitor` - Live dashboard (`.` task actions and quick status, `z` panel zoom)
 - `td session --new "name"` - Force new session
 - `td undo` - Undo last action
 
