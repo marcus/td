@@ -133,7 +133,9 @@ func TestLiveReconnectUsesLastEventIDAsRefreshHintAndRunsGapPass(t *testing.T) {
 		t.Fatalf("gap-closing pulls = %d, want at least one before each connection", got)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Live returned unexpected error on cancel: %v", err)
+	}
 }
 
 func TestLiveBufferingStreamFallsBackToStatusProbe(t *testing.T) {
@@ -171,7 +173,9 @@ func TestLiveBufferingStreamFallsBackToStatusProbe(t *testing.T) {
 		t.Fatal("status stream did not report stalled live connection on probing rung")
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Live returned unexpected error on cancel: %v", err)
+	}
 }
 
 func TestProbeDoesNotConsumeAdvancedHeadWhenRecoveryPassFails(t *testing.T) {
@@ -236,7 +240,9 @@ func TestLiveUnsupportedEndpointsUseTimedFallback(t *testing.T) {
 		t.Fatal("timed rung was not reported")
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Live returned unexpected error on cancel: %v", err)
+	}
 }
 
 func TestLiveUnauthorizedLatchesExactlyOnceAndStopsRequests(t *testing.T) {
@@ -285,7 +291,9 @@ func TestLiveUnauthorizedLatchesExactlyOnceAndStopsRequests(t *testing.T) {
 		t.Fatalf("latched Once issued request; total = %d", got)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Live returned unexpected error on cancel: %v", err)
+	}
 }
 
 func TestOnceLateUnauthorizedDoesNotExpireRotatedCredential(t *testing.T) {
@@ -378,7 +386,9 @@ func TestLiveLateStreamUnauthorizedReconnectsWithRotatedCredential(t *testing.T)
 	}
 	statusMu.Unlock()
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Live returned unexpected error on cancel: %v", err)
+	}
 }
 
 func TestProbeLateUnauthorizedDoesNotExpireRotatedCredential(t *testing.T) {

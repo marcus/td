@@ -398,7 +398,7 @@ func TestPromote_RecoveryAfterError(t *testing.T) {
 	if err := os.Chmod(projDir, 0o500); err != nil {
 		t.Fatalf("chmod projDir: %v", err)
 	}
-	defer os.Chmod(projDir, 0o755) //nolint:errcheck
+	defer os.Chmod(projDir, 0o755) //nolint:errcheck // best-effort cleanup
 
 	_, err = srv.promoteActionLog(pid, liveDB)
 	if err == nil {

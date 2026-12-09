@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
 	"github.com/marcus/td/internal/session"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -84,7 +84,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	note, _ := cmd.Flags().GetString("note")
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		ref = currentVCSRef()
+		ref = currentVCSRef(baseDir)
 	}
 
 	v := &models.Verification{
@@ -108,10 +108,10 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// currentVCSRef returns HEAD's short SHA, suffixed +dirty for an unclean
-// worktree, or "" outside git.
-func currentVCSRef() string {
-	state, err := git.GetState()
+// currentVCSRef returns the current VCS revision's short SHA, suffixed +dirty
+// for an unclean worktree, or "" outside a VCS repository.
+func currentVCSRef(baseDir string) string {
+	state, err := vcs.Detect(baseDir).State()
 	if err != nil || state == nil || state.CommitSHA == "" {
 		return ""
 	}

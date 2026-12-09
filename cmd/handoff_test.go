@@ -499,8 +499,7 @@ func TestHandoffFlagsDoNotReadImplicitPipeStdin(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		_ = writer.Close() // release the old buggy stdin read before failing
-		<-result
-		t.Fatal("flag-based handoff blocked reading implicit pipe stdin")
+		t.Fatalf("flag-based handoff blocked reading implicit pipe stdin (after closing stdin: %v)", <-result)
 	}
 
 	recorded, err := database.GetLatestHandoff(issue.ID)

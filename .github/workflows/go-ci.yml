@@ -14,6 +14,7 @@ on:
       - ".github/workflows/release.yml"
       - "scripts/check-release-tag.sh"
       - "scripts/test-release-tag.sh"
+      - "scripts/lint-invariants.sh"
   push:
     branches:
       - main
@@ -27,6 +28,7 @@ on:
       - ".github/workflows/release.yml"
       - "scripts/check-release-tag.sh"
       - "scripts/test-release-tag.sh"
+      - "scripts/lint-invariants.sh"
   # A release head is normally a docs-only commit — the changelog stamp —
   # which the path filters above skip. `make check-ci` fails closed when it
   # finds no run for the commit being released, so without a manual trigger
@@ -117,5 +119,8 @@ jobs:
       - name: golangci-lint (full codebase)
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13.1
+          version: v2.15.0
           args: ./...
+
+      - name: Repo invariants
+        run: ./scripts/lint-invariants.sh

@@ -35,7 +35,7 @@ fmt:
 	gofmt -w .
 
 # Must match golangci-lint-action version in .github/workflows/go-ci.yml.
-GOLANGCI_LINT_VERSION ?= v2.13.1
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 # Same analysis GitHub runs: full codebase, linux, no go.work.
 # --new-from-merge-base misses leftovers whose bodies were not edited
@@ -52,6 +52,7 @@ lint lint-all lint-linux:
 		exit 1; \
 	fi
 	GOOS=linux GOWORK=off GOTOOLCHAIN=go$(shell GOWORK=off go list -m -f '{{.GoVersion}}') golangci-lint run ./...
+	./scripts/lint-invariants.sh
 
 test:
 	env -u TD_FEATURE_SYNC_AUTOSYNC -u TD_FEATURE_SYNC_CLI GOWORK=off go test ./...

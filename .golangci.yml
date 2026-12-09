@@ -10,8 +10,13 @@ linters:
     - errcheck
     - govet
     - ineffassign
+    - nolintlint
     - staticcheck
     - unused
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
 
 issues:
   max-issues-per-linter: 0
