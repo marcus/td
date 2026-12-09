@@ -159,6 +159,35 @@ func OutdatedMarkedInstructionsFile(baseDir string) string {
 	return ""
 }
 
+// InstructionsStatus finds the td block used for setup diagnostics. A complete
+// current or newer block is healthy; older blocks are offered for update. Legacy
+// unmarked guidance does not prevent installing the versioned block.
+func InstructionsStatus(baseDir string) (path string, current bool, err error) {
+	path = PreferredAgentFile(baseDir)
+	for _, name := range KnownAgentFiles {
+		candidate := filepath.Join(baseDir, name)
+		content, readErr := os.ReadFile(candidate)
+		if os.IsNotExist(readErr) {
+			continue
+		}
+		if readErr != nil {
+			return candidate, false, readErr
+		}
+		text := string(content)
+		start := strings.Index(text, InstructionStartMarker)
+		if start < 0 {
+			continue
+		}
+		end := strings.Index(text[start:], InstructionEndMarker)
+		if end < 0 {
+			return candidate, false, fmt.Errorf("incomplete td instructions in %s; repair the marked block before retrying", candidate)
+		}
+		version, ok := markedInstructionsVersion(text[start : start+end])
+		return candidate, ok && version >= InstructionVersion, nil
+	}
+	return path, false, nil
+}
+
 // InstallInstructions adds or updates td guidance in an agent file.
 // Creates the file if it doesn't exist.
 func InstallInstructions(path string) error {
