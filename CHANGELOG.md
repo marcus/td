@@ -2,16 +2,50 @@
 
 All notable changes to td are documented in this file.
 
-## [Unreleased]
+## [v0.70.0] - 2026-12-09
 
-### Multi-agent orchestration
+### Multi-Agent Orchestration
 
-- **`td delegate <id>` declares who implements and who reviews.** `--implementer <label>` and `--reviewer <label>` record the actor (use the sub-agent's `TD_CONTEXT_ID`; `@me` means your own label), `--clear-implementer` / `--clear-reviewer` revert to session inference, `--reason` is recorded, and `--show` / `--json` print the declarations with their history. When an implementer is declared, `td approve` and `td close` decide self-review against the declared actor instead of session history: a reviewer that collapsed into the implementer's session counts as independent, and an implementer that rotated its session still needs `--self-review` or `--reviewed-by`. Strict mode only gets stricter. Issues without a declaration behave exactly as before.
-- **`td verify <id>` records structured proof.** `--verdict pass|fail|skip` with `--cmd`, `--ref` (defaults to HEAD, `+dirty` when uncommitted), `--artifact` and `--note`. `td verify <id>` lists records, and `td show` / `td show --json` include them under `verifications` alongside `declared_roles`.
-- **Parallel agents can each hold their own work session (#94).** Active work sessions were already stored per agent session; now `td ws active [id|name]` shows or switches the caller's own, `td ws list --active` shows the work sessions any agent holds, and `td ws list` reports another agent's open work session as active (with `held_by` and `current` in JSON) instead of abandoned. The legacy global active work session in `config.json` now only reaches the session that started it.
-- **Agent detection recognizes Antigravity (`agy`), opencode, Amp, pi and clara-ui.** `TD_AGENT=<name>` names the agent explicitly, and `CLARA_UI_AGENT` / `OPENCODE` identify harnesses that run as a generic node or bun process. Short names (`pi`, `amp`, `agy`) match only an exact process name.
+- **`td delegate <id>` declares who implements and who reviews.** `--implementer <label>` and `--reviewer <label>` record the actor (use the sub-agent's `TD_CONTEXT_ID`; `@me` expands to your own label), `--clear-implementer` / `--clear-reviewer` revert to session inference, `--reason` is recorded, and `--show` / `--json` print declarations and history. In `trusted` mode, a declared implementer takes precedence over session history so collapsed sub-agents count as independent and rotated implementers still require `--self-review` or `--reviewed-by`. In mechanical modes (`delegated`, `balanced`, `strict`), declarations only tighten the gate and never clear prior session involvement.
+- **`td verify <id>` records structured verification proof.** `--verdict pass|fail|skip` records `--cmd`, `--ref` (defaults to the current VCS revision, `+dirty` when uncommitted), `--artifact`, and `--note`. Running `td verify <id>` without `--verdict` lists proof records, and `td show` / `td show --json` include `verifications` alongside `declared_roles`.
+- **Parallel agents can each hold their own work session (#94).** `td ws active [id|name]` shows or switches the caller's own active work session, `td ws list --active` lists active work sessions held by any agent, and `td ws list` reports another agent's open work session as active (`held_by` and `current` in JSON) instead of abandoned. The legacy global work session in `config.json` now only reaches the session that started it.
+- **Agent detection recognizes Antigravity (`agy`), opencode, Amp, pi, and clara-ui.** `TD_AGENT=<name>` names the agent explicitly, `CLARA_UI_AGENT` and `OPENCODE` provide fallback hints for generic runtimes, and short names (`pi`, `amp`, `agy`) match exact process names only.
+- Schema version 39 adds `issue_role_delegations` and `issue_verifications` (local-only for now; not synced).
 
-Schema version 39 adds the `issue_role_delegations` and `issue_verifications` tables. Both are local-only for now and do not sync.
+### HTTP API (`td serve`)
+
+- **`GET /v1/issues?q=<tdq>` runs TDQ queries on the server (#202).** Returns the standard paginated `/v1/issues` envelope (including closed issues unless excluded by the query or `include_closed=false`), composes with explicit filters, returns 400 with TDQ's parse error on malformed queries, and rejects `q` combined with `search`. Issue list rows now include `available_transitions`, matching single-issue reads.
+- **`GET /v1/issues/{id}?with=handoffs` returns full handoff history newest first (#222).** Supports `with=reviews,handoffs`, accepts IDs with or without the `td-` prefix, and breaks equal-timestamp ties by `rowid DESC` so `latest_handoff` always matches `handoffs[0]`.
+- **Strict query parameter validation (#203).** `/v1/issues` and `/v1/issues/{id}` return 400 `validation_error` listing every unknown parameter, invalid value, or repeated single-value parameter. `priority` now accepts comma-separated lists and aliases (`1`, `in-progress`, `story`) continue to work.
+
+### Monitor & CLI UX
+
+- **Panel zoom (`z`) ported and updated to follow focus (#109).** Pressing `z` toggles single-panel zoom in Main and Board views, follows focus changes, updates cursor bounds immediately, and hides dividers while zoomed. Thanks to Victor Shnayder.
+- **Task action menu (`.`) and quick rejection with reason (`!`).** `.` opens valid status/workflow actions for the selected issue (`s` remains statistics), and `!` prompts for a rejection reason and commits status change, approval invalidation, reason log, and sync events atomically via a shared DB operation used by both CLI and monitor.
+- **Needs Rework parity.** Rejected issues returned to `open` now appear consistently under Needs Rework in list, search, and board views, and monitor auto-search recognizes bare `rework()`.
+- **`td doctor` checks and repairs local setup safely.** `--check` opens `issues.db` read-only without initializing or migrating projects, `--yes` repairs local setup and updates marked agent instruction blocks without clobbering user content or newer blocks, and top-level help highlights canonical verbs while keeping all aliases functional.
+
+### Secret Scrubbing & Redaction
+
+- **Ingress secret scrubbing across agent text inputs.** Credential-shaped strings in `td create`, `td update`, `td log`, `td handoff`, `td ws`, and diagnostic copies are scrubbed by default with a stderr count warning (preserving `--json` stdout purity); `--allow-secrets` bypasses for intentional fixtures.
+- **Irreversible local redaction (`td redact`) and convergent sync safety.** Replaces targeted fields and historical copies in undo logs, sync conflicts, skipped events, and JSONL sidecars in one transaction, compacts the database while keeping `journal_mode=TRUNCATE`, blocks replay/undo resurrection on late sync events, and writes a mode-0600 rotation manifest.
+- **Host-only server history scan and JSONB purge (`td-sync admin redact`).** Scans and purges credential bytes from `td-sync` JSONB event history and live project databases under a cross-process lock synchronized with snapshot generation and serving, with a recovery runbook in `docs/guides/redacting-secrets.md`.
+
+### VCS & Sync Seams
+
+- **Thin `internal/vcs` provider seam with Git, Jujutsu (`jj`), and non-VCS support.** Detects standalone and colocated `jj` repositories (falling back cleanly to Git or no-op when `jj` is absent), with `internal/sync.Backend` defining the sync client boundary without changing wire formats.
+
+### CLI Quick Wins & Bug Fixes
+
+- **ANSI color handling respects `NO_COLOR` and non-TTY stdout.** All non-empty `NO_COLOR` values and piped outputs strip escape codes cleanly.
+- **Automatic update check skips dev/pseudo-versions, writes a 15-minute failure backoff, and honors `TD_UPDATE_CHECK_DISABLE`.** Cached update notices go to stderr so `--json` stdout stays pure.
+- **`td query --json -o <format>` fails with a clear JSON validation error** instead of silently combining conflicting output formats.
+- **`td init` in a linked git worktree reuses the main worktree root** (or `.td-root`) instead of creating an isolated `.todos/` database.
+- **Relation getters normalize bare IDs** (without the `td-` prefix) consistently across dependencies, handoffs, comments, logs, files, and work sessions.
+
+### Developer
+
+- **Aligned `golangci-lint` to `v2.15.0` locally and in GitHub CI**, enabled `nolintlint` (`require-explanation`, `require-specific`), and added `./scripts/lint-invariants.sh` to enforce `journal_mode=TRUNCATE`, logged issue mutations, and the `internal/vcs` package boundary in both `make lint` and CI.
 
 ## [v0.69.0] - 2026-10-19
 
