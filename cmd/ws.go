@@ -50,7 +50,7 @@ var wsStartCmd = &cobra.Command{
 		// Check for existing active work session
 		activeWS, _ := database.GetActiveWorkSession(scope)
 		if activeWS != "" {
-			output.Error("work session already active: %s", activeWS)
+			output.Error("work session already active for this agent session: %s (end it with `td ws end`, or switch with `td ws active <id|name>`)", activeWS)
 			return fmt.Errorf("work session already active")
 		}
 
@@ -625,6 +625,11 @@ type wsListEntry struct {
 	models.WorkSession
 	Issues []string `json:"issues"`
 	Status string   `json:"status"` // active | completed | abandoned
+	// Current marks the work session active for the calling agent session.
+	Current bool `json:"current"`
+	// HeldBy lists the agent sessions that have this work session active.
+	// Parallel agents each hold their own (GitHub #94).
+	HeldBy []string `json:"held_by"`
 }
 
 var wsListCmd = &cobra.Command{
@@ -647,6 +652,8 @@ var wsListCmd = &cobra.Command{
 		}
 
 		activeWS, _ := database.GetActiveWorkSession(scope)
+		holders, _ := database.ListWorkSessionHolders()
+		onlyActive, _ := cmd.Flags().GetBool("active")
 
 		sessions, err := database.ListWorkSessions(20)
 		if err != nil {
@@ -658,19 +665,26 @@ var wsListCmd = &cobra.Command{
 		for _, ws := range sessions {
 			issues, _ := database.GetWorkSessionIssues(ws.ID)
 
+			// An open work session is active when any agent session holds
+			// it, not only the caller's; otherwise it was abandoned.
 			status := "completed"
 			if ws.EndedAt == nil {
-				if ws.ID == activeWS {
+				if ws.ID == activeWS || len(holders[ws.ID]) > 0 {
 					status = "active"
 				} else {
 					status = "abandoned"
 				}
+			}
+			if onlyActive && status != "active" {
+				continue
 			}
 
 			entries = append(entries, wsListEntry{
 				WorkSession: ws,
 				Issues:      jsonList(issues),
 				Status:      status,
+				Current:     ws.ID == activeWS,
+				HeldBy:      jsonList(holders[ws.ID]),
 			})
 		}
 
@@ -683,9 +697,13 @@ var wsListCmd = &cobra.Command{
 		}
 
 		for _, entry := range entries {
-			fmt.Printf("%s  \"%s\"  %s  %s  [%s]\n",
+			marker := ""
+			if entry.Current {
+				marker = " *"
+			}
+			fmt.Printf("%s  \"%s\"  %s  %s  [%s]%s\n",
 				entry.ID, entry.Name, output.FormatTimeAgo(entry.StartedAt),
-				strings.Join(entry.Issues, ","), entry.Status)
+				strings.Join(entry.Issues, ","), entry.Status, marker)
 		}
 
 		if len(entries) == 0 {
@@ -905,6 +923,9 @@ func init() {
 	wsCmd.AddCommand(wsEndCmd)
 	wsCmd.AddCommand(wsListCmd)
 	wsCmd.AddCommand(wsShowCmd)
+	wsCmd.AddCommand(wsActiveCmd)
+
+	wsListCmd.Flags().Bool("active", false, "Only show work sessions held active by some agent session")
 
 	wsLogCmd.Flags().Bool("blocker", false, "Mark as blocker")
 	wsLogCmd.Flags().Bool("decision", false, "Mark as decision")
@@ -923,4 +944,72 @@ func init() {
 	wsHandoffCmd.Flags().Bool("review", false, "Submit all tagged issues for review")
 
 	wsShowCmd.Flags().Bool("full", false, "Show complete session log")
+}
+
+var wsActiveCmd = &cobra.Command{
+	Use:   "active [id|name]",
+	Short: "Show or switch this agent session's active work session",
+	Long: `Each agent session has its own active work session, so parallel agents can
+work in separate work sessions at once.
+
+With no argument, print this session's active work session. With an id or
+name, make that open work session active for this session. Other sessions
+are unaffected.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		isJSON := jsonMode(cmd)
+		baseDir := getBaseDir()
+
+		database, err := db.Open(baseDir)
+		if err != nil {
+			return reportFailure(isJSON, output.ErrCodeDatabaseError, err)
+		}
+		defer func() { _ = database.Close() }()
+
+		sess, scope, err := getCurrentStateSession(database, baseDir)
+		if err != nil {
+			return reportFailure(isJSON, output.ErrCodeNoActiveSession, err)
+		}
+
+		if len(args) == 0 {
+			wsID, _ := database.GetActiveWorkSession(scope)
+			var ws *models.WorkSession
+			if wsID != "" {
+				ws, _ = database.GetWorkSession(wsID)
+			}
+			if isJSON {
+				return output.JSON(map[string]any{"session": sess.ID, "work_session": ws})
+			}
+			if ws == nil {
+				fmt.Println("No active work session")
+				return nil
+			}
+			fmt.Printf("%s  \"%s\"\n", ws.ID, ws.Name)
+			return nil
+		}
+
+		matches, err := database.FindOpenWorkSessions(args[0])
+		if err != nil {
+			return reportFailure(isJSON, output.ErrCodeDatabaseError, err)
+		}
+		switch {
+		case len(matches) == 0:
+			return reportFailure(isJSON, output.ErrCodeNotFound, fmt.Errorf("no open work session with id or name %q", args[0]))
+		case len(matches) > 1:
+			ids := make([]string, 0, len(matches))
+			for _, m := range matches {
+				ids = append(ids, m.ID)
+			}
+			return reportFailure(isJSON, output.ErrCodeConflict, fmt.Errorf("work session name %q is ambiguous: %s", args[0], strings.Join(ids, ", ")))
+		}
+		ws := matches[0]
+		if err := database.SetActiveWorkSession(scope, ws.ID); err != nil {
+			return reportFailure(isJSON, output.ErrCodeDatabaseError, err)
+		}
+		if isJSON {
+			return output.EmitResult("activated", map[string]any{"session": sess.ID, "work_session": ws})
+		}
+		fmt.Printf("ACTIVE WORK SESSION: %s \"%s\"\n", ws.ID, ws.Name)
+		return nil
+	},
 }

@@ -85,6 +85,8 @@ func TestSubcommandsAreClassified(t *testing.T) {
 		"ws current": true,
 		"ws list":    true,
 		"ws show":    true,
+		// ws active writes only local, unsynced session_state (like focus).
+		"ws active": true,
 	}
 	for _, parent := range []string{"board", "comments", "epic", "note", "task", "ws"} {
 		cmd, _, err := rootCmd.Find([]string{parent})

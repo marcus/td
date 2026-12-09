@@ -180,6 +180,32 @@ type ReviewerEligibilityInput struct {
 	// delegated modes use HasImplementationHistory to allow creator-only
 	// approvals of work another session implemented.
 	WasAnyInvolved bool
+
+	// Declared-role facts from `td delegate` (see
+	// Declared-role facts from `td delegate` (see
+	// docs/plans/active/td-delegate-design.md). In trusted mode, when
+	// HasDeclaredImplementer is true, CallerIsDeclaredImplementer decides
+	// whether this is a self-review. In mechanical independence modes
+	// (strict, balanced, delegated), a declaration only tightens the gate
+	// and never clears session implementation history.
+	HasDeclaredImplementer      bool
+	CallerIsDeclaredImplementer bool
+}
+
+// isImplementerSelfReviewMechanical enforces mechanical independence modes
+// (balanced, delegated): a declared implementer only tightens session
+// inference and can never clear a session that actually implemented the issue.
+func (in ReviewerEligibilityInput) isImplementerSelfReviewMechanical() bool {
+	return in.SessionIsImplementer || in.HasImplementationHistory || in.CallerIsDeclaredImplementer
+}
+
+// isImplementerSelfReviewTrusted implements trusted mode's precedence rule:
+// declared role wins when present, falling back to session inference otherwise.
+func (in ReviewerEligibilityInput) isImplementerSelfReviewTrusted() bool {
+	if in.HasDeclaredImplementer {
+		return in.CallerIsDeclaredImplementer
+	}
+	return in.SessionIsImplementer || in.HasImplementationHistory
 }
 
 // ReviewerEligibility is the decision returned by EvaluateReviewerEligibility.
@@ -245,8 +271,9 @@ func EvaluateReviewerEligibility(in ReviewerEligibilityInput) ReviewerEligibilit
 
 func evaluateReviewerStrict(in ReviewerEligibilityInput) ReviewerEligibility {
 	// Strict: any prior involvement disqualifies. Mirrors the original
-	// non-balanced branch at cmd/review_policy.go:51-59.
-	if in.WasAnyInvolved || in.SessionIsCreator || in.SessionIsImplementer {
+	// non-balanced branch at cmd/review_policy.go:51-59. A declared
+	// implementer can only tighten strict mode, never loosen it.
+	if in.WasAnyInvolved || in.SessionIsCreator || in.SessionIsImplementer || in.CallerIsDeclaredImplementer {
 		return ReviewerEligibility{
 			RejectionMessage: fmt.Sprintf("cannot approve: %s (%s)", ReasonPriorInvolvement, in.Issue.ID),
 		}
@@ -256,8 +283,8 @@ func evaluateReviewerStrict(in ReviewerEligibilityInput) ReviewerEligibility {
 
 func evaluateReviewerBalanced(in ReviewerEligibilityInput) ReviewerEligibility {
 	// Balanced still hard-blocks implementation self-approval. Mirrors
-	// cmd/review_policy.go:61-86.
-	if in.SessionIsImplementer || in.HasImplementationHistory {
+	// cmd/review_policy.go:61-86. Declarations only tighten balanced mode.
+	if in.isImplementerSelfReviewMechanical() {
 		return ReviewerEligibility{
 			RejectionMessage: fmt.Sprintf("cannot approve: %s of %s", ReasonImplementerCannotReview, in.Issue.ID),
 		}
@@ -292,7 +319,7 @@ func evaluateReviewerDelegated(in ReviewerEligibilityInput) ReviewerEligibility 
 	// that want to route to "close-using-recorded-approval" inspect that
 	// field themselves. This keeps the reviewer predicate stable while
 	// Step 2 wires the new flow.
-	if in.SessionIsImplementer || in.HasImplementationHistory {
+	if in.isImplementerSelfReviewMechanical() {
 		return ReviewerEligibility{
 			RejectionMessage: fmt.Sprintf("cannot approve: %s of %s", ReasonImplementerCannotReview, in.Issue.ID),
 		}
@@ -310,7 +337,7 @@ func evaluateReviewerDelegated(in ReviewerEligibilityInput) ReviewerEligibility 
 // looser predicate. A session that merely created or viewed the issue (no
 // started history) still needs no flag, exactly as in delegated mode.
 func evaluateReviewerTrusted(in ReviewerEligibilityInput) ReviewerEligibility {
-	if !in.SessionIsImplementer && !in.HasImplementationHistory {
+	if !in.isImplementerSelfReviewTrusted() {
 		// Independent session: eligible reviewer, no acknowledgement needed and
 		// not a self-review. It may still credit a reviewer by name, so echo
 		// any attribution through for the audit record.
@@ -378,6 +405,10 @@ type CloseEligibilityInput struct {
 	// review+close path, where it satisfies the involved-session
 	// acknowledgement without claiming the recorder did the review.
 	AttributedTo string
+
+	// Declared-role facts; see ReviewerEligibilityInput.
+	HasDeclaredImplementer      bool
+	CallerIsDeclaredImplementer bool
 }
 
 // CloseEligibility is the decision returned by EvaluateCloseEligibility.
@@ -424,14 +455,14 @@ func evaluateCloseStrictBalanced(in CloseEligibilityInput) CloseEligibility {
 	// Narrow bypass: creator-owned issue still open, no implementation
 	// history by anyone.
 	if in.SessionIsCreator && in.Issue.Status == models.StatusOpen &&
-		!in.HasImplementationHistory && !in.SessionIsImplementer {
+		!in.HasImplementationHistory && !in.SessionIsImplementer && !in.CallerIsDeclaredImplementer {
 		return CloseEligibility{
 			Allowed:           true,
 			CreatorOpenBypass: true,
 		}
 	}
 
-	if in.SessionIsImplementer || in.HasImplementationHistory {
+	if in.SessionIsImplementer || in.HasImplementationHistory || in.CallerIsDeclaredImplementer {
 		return CloseEligibility{
 			RejectionMessage: fmt.Sprintf("cannot close own implementation: %s", in.Issue.ID),
 		}
@@ -481,6 +512,9 @@ func evaluateCloseDelegated(in CloseEligibilityInput) CloseEligibility {
 			SessionIsImplementer:     in.SessionIsImplementer,
 			SessionIsCreator:         in.SessionIsCreator,
 			HasImplementationHistory: in.HasImplementationHistory,
+
+			HasDeclaredImplementer:      in.HasDeclaredImplementer,
+			CallerIsDeclaredImplementer: in.CallerIsDeclaredImplementer,
 		})
 		if rev.Allowed {
 			return CloseEligibility{Allowed: true}
@@ -526,6 +560,9 @@ func evaluateCloseTrusted(in CloseEligibilityInput) CloseEligibility {
 			HasImplementationHistory: in.HasImplementationHistory,
 			SelfReviewAcknowledged:   in.SelfReviewAcknowledged,
 			AttributedTo:             in.AttributedTo,
+
+			HasDeclaredImplementer:      in.HasDeclaredImplementer,
+			CallerIsDeclaredImplementer: in.CallerIsDeclaredImplementer,
 		})
 		if rev.Allowed {
 			// An unattributed self-review close requires a reason for audit. An

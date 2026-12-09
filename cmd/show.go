@@ -157,6 +157,11 @@ Examples:
 		// Get review history (best-effort; never fail show on this)
 		reviews, _ := database.ListIssueReviews(issueID)
 
+		// Declared roles and proof records (best-effort, like reviews).
+		declImpl, _ := database.GetActiveDelegation(issueID, models.RoleImplementer)
+		declRev, _ := database.GetActiveDelegation(issueID, models.RoleReviewer)
+		verifications, _ := database.ListVerifications(issueID)
+
 		// Get linked files
 		files, _ := database.GetLinkedFiles(issueID)
 
@@ -223,6 +228,13 @@ Examples:
 				}
 				result["review_history"] = reviewEntries
 			}
+			// Always present so callers can field-access them: null roles
+			// mean "inferred from sessions", [] means no proof recorded.
+			result["declared_roles"] = map[string]interface{}{
+				"implementer": declImpl,
+				"reviewer":    declRev,
+			}
+			result["verifications"] = jsonList(verifications)
 			if issue.DeferUntil != nil {
 				result["defer_until"] = *issue.DeferUntil
 			}
@@ -307,6 +319,22 @@ Examples:
 					line += fmt.Sprintf(" (closed %s)", output.FormatTimeAgo(*issue.ClosedAt))
 				}
 				fmt.Println(line)
+			}
+		}
+
+		if declImpl != nil || declRev != nil {
+			fmt.Print(output.SectionHeader("Declared Roles"))
+			printDelegationView(delegationView{Implementer: declImpl, Reviewer: declRev})
+		}
+
+		if len(verifications) > 0 {
+			fmt.Print(output.SectionHeader("Verification"))
+			start := 0
+			if len(verifications) > 5 {
+				start = len(verifications) - 5
+			}
+			for _, v := range verifications[start:] {
+				printVerification(v)
 			}
 		}
 

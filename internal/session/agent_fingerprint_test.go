@@ -103,16 +103,21 @@ func TestGetAgentFingerprintFallback(t *testing.T) {
 	// Should detect claude-code or fall back to terminal/unknown
 	// In test environment, we're likely running under go test, not an agent
 	validTypes := map[AgentType]bool{
-		AgentClaudeCode: true,
-		AgentCursor:     true,
-		AgentCodex:      true,
-		AgentWindsurf:   true,
-		AgentZed:        true,
-		AgentAider:      true,
-		AgentCopilot:    true,
-		AgentGemini:     true,
-		AgentTerminal:   true,
-		AgentUnknown:    true,
+		AgentClaudeCode:  true,
+		AgentCursor:      true,
+		AgentCodex:       true,
+		AgentWindsurf:    true,
+		AgentZed:         true,
+		AgentAider:       true,
+		AgentCopilot:     true,
+		AgentGemini:      true,
+		AgentAntigravity: true,
+		AgentOpenCode:    true,
+		AgentAmp:         true,
+		AgentPi:          true,
+		AgentClaraUI:     true,
+		AgentTerminal:    true,
+		AgentUnknown:     true,
 	}
 
 	if !validTypes[fp.Type] {

@@ -142,6 +142,46 @@ recording that is more honest than `--self-review`. td does not verify the name.
 This keeps delegated reviews genuinely independent instead of collapsing into the
 orchestrator's session.
 
+## Declaring roles with `td delegate`
+
+Session inference can be wrong in both directions: sub-agents that collapse into
+one session look like a self-review, and an implementer that rotates its session
+looks independent. Declaring the roles removes the guess:
+
+```bash
+td delegate td-a1b2 --implementer impl-auth --reviewer reviewer-1
+TD_CONTEXT_ID=impl-auth td start td-a1b2
+TD_CONTEXT_ID=reviewer-1 td approve td-a1b2 --record-only --reason "diff + tests pass"
+```
+
+Use the sub-agent's `TD_CONTEXT_ID` as its label (`@me` expands to your own).
+When an implementer is declared, `td approve` and `td close` in trusted mode
+compare the caller's label (its `TD_CONTEXT_ID`, else its session id) with the
+declared implementer instead of consulting session history. In mechanical modes
+(`delegated`, `balanced`, `strict`), declarations only tighten the gate and
+never clear a session that implemented the work. Without a declaration nothing
+changes. `--reviewer` records intent only; the gate stays at `td approve`.
+`td delegate <id> --show` and `td show` display the declarations;
+`--clear-implementer` reverts to inference.
+
+## Recording proof with `td verify`
+
+```bash
+td verify td-a1b2 --cmd "go test ./..." --verdict pass
+td verify td-a1b2 --cmd "make e2e" --verdict fail --artifact /tmp/e2e.log
+```
+
+`--ref` defaults to HEAD (`+dirty` with uncommitted changes). Records appear in
+`td show` and under `verifications` in `td show --json`, so a reviewer can see
+what was checked against which commit.
+
+## Parallel work sessions
+
+Each agent session has its own active work session, so parallel agents can each
+run `td ws start <name>` without colliding. `td ws active [id|name]` shows or
+switches yours, and `td ws list --active` lists the work sessions any agent
+holds (`held_by` in JSON).
+
 ## Reclaiming claims from killed agents
 
 An agent that is killed mid-work — by a subscription usage limit, a wall-clock
