@@ -507,7 +507,7 @@ func pushBatchWithRetry(ctx context.Context, client *syncclient.Client, projectI
 	}
 }
 
-func pull(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID, baseDir string, logger *slog.Logger) (int, int, error) {
+func pull(database *db.DB, client syncengine.Backend, state *db.SyncState, deviceID, baseDir string, logger *slog.Logger) (int, int, error) {
 	lastSeq := state.LastPulledServerSeq
 	totalPulled, totalConflicts := 0, 0
 	for {
@@ -616,7 +616,7 @@ func Push(database *db.DB, client *syncclient.Client, state *db.SyncState, devic
 }
 
 // Pull is retained for focused command compatibility tests.
-func Pull(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID, baseDir string) error {
+func Pull(database *db.DB, client syncengine.Backend, state *db.SyncState, deviceID, baseDir string) error {
 	_, _, err := pull(database, client, state, deviceID, baseDir, slog.Default())
 	return err
 }

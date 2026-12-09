@@ -6,9 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/marcus/td/internal/vcs"
 )
 
 const (
@@ -153,38 +154,5 @@ func worktreeID(canonicalWorktreePath string) string {
 	return "wt_" + hex.EncodeToString(sum[:])[:12]
 }
 
-func gitTopLevel(dir string) (string, error) {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// gitMainWorktree returns the root of the main worktree for external git
-// worktrees. It returns ("", nil) when dir is already the main worktree.
-func gitMainWorktree(dir string) (string, error) {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--git-common-dir").Output()
-	if err != nil {
-		return "", err
-	}
-	commonDir := strings.TrimSpace(string(out))
-	if !filepath.IsAbs(commonDir) {
-		commonDir = filepath.Join(dir, commonDir)
-	}
-	commonDir = filepath.Clean(commonDir)
-
-	// The main worktree root is the parent of the common git dir.
-	mainRoot := filepath.Dir(commonDir)
-
-	// If the main root equals the current toplevel, we're already there.
-	topLevel, err := gitTopLevel(dir)
-	if err != nil {
-		return "", err
-	}
-	if filepath.Clean(topLevel) == mainRoot {
-		return "", nil
-	}
-
-	return mainRoot, nil
-}
+func gitTopLevel(dir string) (string, error)     { return vcs.Detect(dir).RootDir() }
+func gitMainWorktree(dir string) (string, error) { return vcs.Detect(dir).MainWorktreeRoot() }

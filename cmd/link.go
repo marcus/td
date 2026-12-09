@@ -4,11 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/marcus/td/internal/vcs"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/marcus/td/internal/db"
 	"github.com/marcus/td/internal/dependency"
@@ -52,34 +51,7 @@ func countFileLines(path string) int {
 
 // getGitModifiedFiles returns files modified in git working tree
 func getGitModifiedFiles() ([]string, []string, error) {
-	cmd := exec.Command("git", "status", "--porcelain")
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	var modified, untracked []string
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, line := range lines {
-		if len(line) < 3 {
-			continue
-		}
-		status := line[:2]
-		file := strings.TrimSpace(line[3:])
-		// Handle renamed files (format: "old -> new")
-		if strings.Contains(file, " -> ") {
-			parts := strings.Split(file, " -> ")
-			file = parts[1]
-		}
-
-		if status == "??" {
-			untracked = append(untracked, file)
-		} else {
-			modified = append(modified, file)
-		}
-	}
-
-	return modified, untracked, nil
+	return vcs.Current().DirtyPaths()
 }
 
 var linkCmd = &cobra.Command{

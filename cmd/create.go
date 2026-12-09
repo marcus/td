@@ -8,10 +8,10 @@ import (
 	"github.com/marcus/td/internal/config"
 	"github.com/marcus/td/internal/dateparse"
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
 	"github.com/marcus/td/internal/session"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -226,7 +226,7 @@ var createCmd = &cobra.Command{
 		issue.CreatorSession = sess.ID
 
 		// Capture current git branch
-		gitState, _ := git.GetState()
+		gitState, _ := vcs.Current().State()
 		if gitState != nil {
 			issue.CreatedBranch = gitState.Branch
 		}

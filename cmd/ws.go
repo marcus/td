@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/input"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
 	"github.com/marcus/td/internal/session"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/marcus/td/internal/workflow"
 	"github.com/spf13/cobra"
 )
@@ -57,7 +57,7 @@ var wsStartCmd = &cobra.Command{
 		name := args[0]
 
 		// Get git state
-		gitState, _ := git.GetState()
+		gitState, _ := vcs.Current().State()
 		startSHA := ""
 		if gitState != nil {
 			startSHA = gitState.CommitSHA
@@ -157,7 +157,7 @@ var wsTagCmd = &cobra.Command{
 				})
 
 				// Capture git state
-				gitState, _ := git.GetState()
+				gitState, _ := vcs.Current().State()
 				if gitState != nil {
 					_ = database.AddGitSnapshot(&models.GitSnapshot{
 						IssueID:    issueID,
@@ -348,9 +348,9 @@ var wsCurrentCmd = &cobra.Command{
 		fmt.Printf("Started: %s\n", output.FormatTimeAgo(ws.StartedAt))
 
 		if ws.StartSHA != "" {
-			gitState, _ := git.GetState()
+			gitState, _ := vcs.Current().State()
 			if gitState != nil {
-				commits, _ := git.GetCommitsSince(ws.StartSHA)
+				commits, _ := vcs.Current().CommitsSince(ws.StartSHA)
 				fmt.Printf("Git: %s → %s (+%d commits)\n", output.ShortSHA(ws.StartSHA), output.ShortSHA(gitState.CommitSHA), commits)
 			}
 		}
@@ -372,7 +372,7 @@ var wsCurrentCmd = &cobra.Command{
 
 		// Show changed files with diff stats
 		if ws.StartSHA != "" {
-			changes, _ := git.GetChangedFilesSince(ws.StartSHA)
+			changes, _ := vcs.Current().ChangedFilesSince(ws.StartSHA)
 			if len(changes) > 0 {
 				fmt.Println("FILES CHANGED:")
 				for _, change := range changes {
@@ -502,7 +502,7 @@ Flags support values, stdin (-), or file (@path):
 			_ = database.AddHandoff(issueHandoff)
 
 			// Capture git state
-			gitState, _ := git.GetState()
+			gitState, _ := vcs.Current().State()
 			if gitState != nil {
 				_ = database.AddGitSnapshot(&models.GitSnapshot{
 					IssueID:    issueID,
@@ -522,7 +522,7 @@ Flags support values, stdin (-), or file (@path):
 			now := time.Now()
 			ws.EndedAt = &now
 
-			gitState, _ := git.GetState()
+			gitState, _ := vcs.Current().State()
 			if gitState != nil {
 				ws.EndSHA = gitState.CommitSHA
 			}
@@ -727,7 +727,7 @@ var wsShowCmd = &cobra.Command{
 		fmt.Printf("%s (%s)\n", duration, output.FormatTimeAgo(ws.StartedAt))
 
 		if ws.StartSHA != "" && ws.EndSHA != "" {
-			commits, _ := git.GetCommitsSince(ws.StartSHA)
+			commits, _ := vcs.Current().CommitsSince(ws.StartSHA)
 			fmt.Printf("Git: %s → %s (+%d commits)\n", output.ShortSHA(ws.StartSHA), output.ShortSHA(ws.EndSHA), commits)
 		}
 
