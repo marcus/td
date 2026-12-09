@@ -115,12 +115,14 @@ func TestRedactAllLocalCopies(t *testing.T) {
 	if err := database.conn.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "truncate" {
 		t.Fatal("journal mode changed")
 	}
-	// The database file itself no longer contains the removed bytes.
+	// The issue deliberately still holds the same secret until redacted too.
 	b, err = os.ReadFile(filepath.Join(dir, ".todos", "issues.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The issue deliberately still holds the same secret, so redact it as well.
+	if !strings.Contains(string(b), redactTestSecret) {
+		t.Fatal("expected unredacted issue secret to remain in database bytes prior to issue redaction")
+	}
 	issueReq, _ := RedactRequest(issue.ID, "", "rotation")
 	if _, err := database.Redact(issueReq, "ses_test", false, ""); err != nil {
 		t.Fatal(err)

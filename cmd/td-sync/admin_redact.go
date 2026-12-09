@@ -160,9 +160,13 @@ func adminRedactScan(args []string, out, errOut io.Writer) error {
 		return json.NewEncoder(out).Encode(results)
 	}
 	for _, result := range results {
-		fmt.Fprintf(out, "%s: %d affected event entries\n", result.ProjectID, len(result.Findings))
+		if _, err := fmt.Fprintf(out, "%s: %d affected event entries\n", result.ProjectID, len(result.Findings)); err != nil {
+			return err
+		}
 		for _, finding := range result.Findings {
-			fmt.Fprintf(out, "  sequence %d %s/%s: %d credential-shaped matches\n", finding.ServerSeq, finding.EntityType, finding.EntityID, len(finding.Matches))
+			if _, err := fmt.Fprintf(out, "  sequence %d %s/%s: %d credential-shaped matches\n", finding.ServerSeq, finding.EntityType, finding.EntityID, len(finding.Matches)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
