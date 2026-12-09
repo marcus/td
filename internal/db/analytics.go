@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/marcus/td/internal/redact"
 )
 
 const commandUsageFile = ".todos/command_usage.jsonl"
@@ -66,6 +68,21 @@ func LogCommandUsage(baseDir string, event CommandUsageEvent) error {
 
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
+	}
+
+	// Diagnostics are always scrubbed, even when the primary command allows
+	// intentional fixtures. Flags such as --done otherwise retain a second
+	// copy of the submitted text in command_usage.jsonl.
+	event.Command, _ = redact.ScrubText(event.Command)
+	event.Subcommand, _ = redact.ScrubText(event.Subcommand)
+	event.SessionID, _ = redact.ScrubText(event.SessionID)
+	event.Error, _ = redact.ScrubText(event.Error)
+	if event.Flags != nil {
+		flags := make(map[string]string, len(event.Flags))
+		for name, value := range event.Flags {
+			flags[name], _ = redact.ScrubText(value)
+		}
+		event.Flags = flags
 	}
 
 	data, err := json.Marshal(event)

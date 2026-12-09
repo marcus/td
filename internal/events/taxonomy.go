@@ -65,6 +65,7 @@ const (
 	ActionDelete     ActionType = "delete"
 	ActionSoftDelete ActionType = "soft_delete"
 	ActionRestore    ActionType = "restore"
+	ActionRedact     ActionType = "redact"
 )
 
 // AllEntityTypes returns all valid entity types.
@@ -96,6 +97,7 @@ func AllActionTypes() map[ActionType]bool {
 		ActionDelete:     true,
 		ActionSoftDelete: true,
 		ActionRestore:    true,
+		ActionRedact:     true,
 	}
 }
 
@@ -163,6 +165,8 @@ func NormalizeActionType(tdAction string) ActionType {
 		return ActionSoftDelete
 	case "restore":
 		return ActionRestore
+	case "redact":
+		return ActionRedact
 	default:
 		return ActionUpdate
 	}
@@ -178,18 +182,22 @@ func ValidEntityActionCombinations() map[EntityType]map[ActionType]bool {
 			ActionDelete:     true,
 			ActionSoftDelete: true,
 			ActionRestore:    true,
+			ActionRedact:     true,
 		},
 		EntityLogs: {
+			ActionRedact: true,
 			ActionCreate: true,
 			ActionUpdate: true,
 		},
 		EntityHandoffs: {
+			ActionRedact:     true,
 			ActionCreate:     true,
 			ActionUpdate:     true,
 			ActionDelete:     true,
 			ActionSoftDelete: true,
 		},
 		EntityComments: {
+			ActionRedact:     true,
 			ActionCreate:     true,
 			ActionUpdate:     true,
 			ActionDelete:     true,

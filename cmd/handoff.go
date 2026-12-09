@@ -147,6 +147,11 @@ Or use flags with values, stdin (-), or file (@path):
 			}
 		}
 
+		scrubAgentItems(cmd, handoff.Done)
+		scrubAgentItems(cmd, handoff.Remaining)
+		scrubAgentItems(cmd, handoff.Decisions)
+		scrubAgentItems(cmd, handoff.Uncertain)
+
 		if err := database.AddHandoff(handoff); err != nil {
 			emitErr("failed to record handoff: %v", err)
 			return err
@@ -313,6 +318,7 @@ func parseHandoffInput(handoff *models.Handoff) {
 
 func init() {
 	rootCmd.AddCommand(handoffCmd)
+	addAllowSecretsFlag(handoffCmd)
 
 	handoffCmd.Flags().StringArray("done", nil, "Completed item (repeatable)")
 	handoffCmd.Flags().StringArray("remaining", nil, "Remaining item (repeatable)")

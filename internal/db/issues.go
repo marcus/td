@@ -335,6 +335,9 @@ func (db *DB) GetIssueTitles(ids []string) (map[string]string, error) {
 // This unlogged variant exists for sync receiver applying remote events.
 func (db *DB) UpdateIssue(issue *models.Issue) error {
 	return db.withWriteLock(func() error {
+		if err := preserveRedactedIssue(db.conn, issue); err != nil {
+			return err
+		}
 		issue.UpdatedAt = time.Now()
 		labels := strings.Join(issue.Labels, ",")
 

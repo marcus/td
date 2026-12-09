@@ -113,6 +113,11 @@ func OpenSQLite(path string, opts OpenOptions) (*sql.DB, error) {
 		return nil, fmt.Errorf("set synchronous: %w", err)
 	}
 
+	if _, err := conn.Exec("PRAGMA secure_delete=ON"); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("enable secure delete: %w", err)
+	}
+
 	if !opts.DisableForeignKeys {
 		if _, err := conn.Exec("PRAGMA foreign_keys=ON"); err != nil {
 			_ = conn.Close()

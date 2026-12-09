@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/marcus/td/internal/redact"
+
 	tdevents "github.com/marcus/td/internal/events"
 )
 
@@ -89,6 +91,16 @@ func GetPendingEvents(tx *sql.Tx, deviceID, sessionID string) ([]Event, error) {
 		}
 		newData = scrubLocalOnlySyncPayload(canonicalType, newData)
 		prevData = scrubLocalOnlySyncPayload(canonicalType, prevData)
+		if actionType != "redact" {
+			newData, _, err = redact.Enforce(tx, canonicalType, entityID, newData)
+			if err != nil {
+				return nil, err
+			}
+			prevData, _, err = redact.Enforce(tx, canonicalType, entityID, prevData)
+			if err != nil {
+				return nil, err
+			}
+		}
 
 		payload := map[string]any{
 			"schema_version": 1,
@@ -147,6 +159,21 @@ func ApplyRemoteEvents(tx *sql.Tx, events []Event, myDeviceID string, validator 
 		wrapper.NewData = scrubLocalOnlySyncPayload(ev.EntityType, wrapper.NewData)
 		wrapper.PreviousData = scrubLocalOnlySyncPayload(ev.EntityType, wrapper.PreviousData)
 
+		redacted := ev.ActionType == "redact"
+		if !redacted {
+			var err error
+			wrapper.NewData, redacted, err = redact.Enforce(tx, ev.EntityType, ev.EntityID, wrapper.NewData)
+			if err != nil {
+				return result, err
+			}
+			wrapper.PreviousData, _, err = redact.Enforce(tx, ev.EntityType, ev.EntityID, wrapper.PreviousData)
+			if err != nil {
+				return result, err
+			}
+			if redacted {
+				ev.Payload, _ = json.Marshal(wrapper)
+			}
+		}
 		// Build event with raw new_data as payload for ApplyEvent
 		applyEv := Event{
 			ClientActionID:  ev.ClientActionID,
@@ -207,7 +234,7 @@ func ApplyRemoteEvents(tx *sql.Tx, events []Event, myDeviceID string, validator 
 		// share a deviceID and a real conflict between them would be suppressed,
 		// which is an accepted trade-off (conflicts flow cross-device via the
 		// server, not within a single install).
-		if res.Overwritten && ev.DeviceID != myDeviceID && localModifiedSinceSync(res.OldData, lastSyncAt) {
+		if !redacted && res.Overwritten && ev.DeviceID != myDeviceID && localModifiedSinceSync(res.OldData, lastSyncAt) {
 			result.Overwrites++
 			result.Conflicts = append(result.Conflicts, ConflictRecord{
 				EntityType:    ev.EntityType,
@@ -221,6 +248,43 @@ func ApplyRemoteEvents(tx *sql.Tx, events []Event, myDeviceID string, validator 
 
 		result.Applied++
 		result.LastAppliedSeq = ev.ServerSeq
+	}
+
+	// A later redact in this batch must also clear copies already accumulated
+	// in memory. The caller persists these diagnostics only after we return.
+	conflicts := result.Conflicts[:0]
+	for _, c := range result.Conflicts {
+		_, masked, err := redact.Enforce(tx, c.EntityType, c.EntityID, c.LocalData)
+		if err != nil {
+			return result, err
+		}
+		if !masked {
+			conflicts = append(conflicts, c)
+		}
+	}
+	result.Conflicts = conflicts
+	result.Overwrites = len(conflicts)
+	for i := range result.Failed {
+		f := &result.Failed[i]
+		clean, masked, err := redact.Enforce(tx, f.EntityType, f.EntityID, f.Payload)
+		if err != nil {
+			return result, err
+		}
+		if masked {
+			f.Payload = clean
+			f.Error = fmt.Errorf("event for redacted target failed to apply")
+		}
+	}
+	for i := range result.Skipped {
+		s := &result.Skipped[i]
+		clean, masked, err := redact.Enforce(tx, s.EntityType, s.EntityID, s.Payload)
+		if err != nil {
+			return result, err
+		}
+		if masked {
+			s.Payload = clean
+			s.Detail = "event for redacted target skipped"
+		}
 	}
 
 	return result, nil
@@ -340,6 +404,16 @@ func GetPendingEventsPreserveSession(tx *sql.Tx, deviceID string) ([]Event, erro
 		}
 		newData = scrubLocalOnlySyncPayload(canonicalType, newData)
 		prevData = scrubLocalOnlySyncPayload(canonicalType, prevData)
+		if actionType != "redact" {
+			newData, _, err = redact.Enforce(tx, canonicalType, entityID, newData)
+			if err != nil {
+				return nil, err
+			}
+			prevData, _, err = redact.Enforce(tx, canonicalType, entityID, prevData)
+			if err != nil {
+				return nil, err
+			}
+		}
 
 		payload := map[string]any{
 			"schema_version": 1,

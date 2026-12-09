@@ -53,6 +53,8 @@ attribution without granting anything.
 
 Give a reviewing sub-agent its own session by having it prefix every td call with `TD_CONTEXT_ID=reviewer-<id>` inline (`TD_CONTEXT_ID=reviewer-td-a1b2 td approve ...`). An `export` does not survive between an agent's shell calls, and without the id a sub-agent collapses into the orchestrator's session. If the reviewer could not get its own session, it reports its verdict and the orchestrator closes with `--reviewed-by`.
 
+For exposed credentials, rotate first and follow [the redaction runbook](docs/guides/redacting-secrets.md).
+
 ## Build & Install
 
 ```bash

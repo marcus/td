@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -101,6 +102,14 @@ func Execute() {
 	}
 
 	if err != nil {
+		if errors.Is(err, db.ErrRedactNotFound) {
+			if jsonErrorRequested() {
+				emitTopLevelJSONError(err)
+			} else {
+				fmt.Fprintln(os.Stderr, "Error: redaction target not found")
+			}
+			os.Exit(2)
+		}
 		args := os.Args[1:]
 
 		// Some commands report their failure fully through their own output
@@ -482,7 +491,14 @@ func extractFlags(cmd *cobra.Command) map[string]string {
 	flags := make(map[string]string)
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		if f.Changed {
-			flags[f.Name] = f.Value.String()
+			value := f.Value.String()
+			if items, ok := f.Value.(pflag.SliceValue); ok {
+				// pflag's CSV representation can obscure quoted credentials.
+				// Preserve decoded items as JSON for diagnostic scrubbing.
+				encoded, _ := json.Marshal(items.GetSlice())
+				value = string(encoded)
+			}
+			flags[f.Name] = value
 		}
 	})
 	return db.SanitizeFlags(flags)

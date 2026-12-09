@@ -265,6 +265,8 @@ var wsLogCmd = &cobra.Command{
 			typeLabel = " [result]"
 		}
 
+		message := scrubAgentText(cmd, args[0])
+
 		// Filter by --only if specified - log to specific issue only
 		only, _ := cmd.Flags().GetString("only")
 		if only != "" {
@@ -273,7 +275,7 @@ var wsLogCmd = &cobra.Command{
 				IssueID:       only,
 				SessionID:     sess.ID,
 				WorkSessionID: wsID,
-				Message:       args[0],
+				Message:       message,
 				Type:          logType,
 			})
 			fmt.Printf("LOGGED %s%s → %s\n", wsID, typeLabel, only)
@@ -283,7 +285,7 @@ var wsLogCmd = &cobra.Command{
 				IssueID:       "",
 				SessionID:     sess.ID,
 				WorkSessionID: wsID,
-				Message:       args[0],
+				Message:       message,
 				Type:          logType,
 			})
 
@@ -487,6 +489,11 @@ Flags support values, stdin (-), or file (@path):
 				}
 			}
 		}
+
+		scrubAgentItems(cmd, handoff.Done)
+		scrubAgentItems(cmd, handoff.Remaining)
+		scrubAgentItems(cmd, handoff.Decisions)
+		scrubAgentItems(cmd, handoff.Uncertain)
 
 		// Create handoff for each tagged issue
 		for _, issueID := range issueIDs {
@@ -912,6 +919,9 @@ func filterForIssue(items []string, issueID string) []string {
 }
 
 func init() {
+	addAllowSecretsFlag(wsLogCmd)
+	addAllowSecretsFlag(wsHandoffCmd)
+
 	rootCmd.AddCommand(wsCmd)
 
 	wsCmd.AddCommand(wsStartCmd)

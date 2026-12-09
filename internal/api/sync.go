@@ -396,6 +396,13 @@ func (s *Server) handleSyncSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	release, err := acquireSnapshotRedactionLock(s.config.ProjectDataDir, projectID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "snapshot_busy", "snapshot maintenance busy; retry shortly")
+		return
+	}
+	defer release()
+
 	// Get the latest server_seq
 	var lastSeq int64
 	if err := eventsDB.QueryRow(`SELECT COALESCE(MAX(server_seq), 0) FROM events`).Scan(&lastSeq); err != nil {

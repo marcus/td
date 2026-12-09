@@ -140,13 +140,13 @@ func GetEventsSince(tx *sql.Tx, afterSeq int64, limit int, excludeDevice string)
 
 	if excludeDevice != "" {
 		rows, err = tx.Query(
-			`SELECT server_seq, device_id, session_id, client_action_id, action_type, entity_type, entity_id, payload, client_timestamp
+			`SELECT server_seq, device_id, session_id, client_action_id, action_type, entity_type, entity_id, json(payload), client_timestamp
 			 FROM events WHERE server_seq > ? AND device_id != ? ORDER BY server_seq ASC LIMIT ?`,
 			afterSeq, excludeDevice, limit,
 		)
 	} else {
 		rows, err = tx.Query(
-			`SELECT server_seq, device_id, session_id, client_action_id, action_type, entity_type, entity_id, payload, client_timestamp
+			`SELECT server_seq, device_id, session_id, client_action_id, action_type, entity_type, entity_id, json(payload), client_timestamp
 			 FROM events WHERE server_seq > ? ORDER BY server_seq ASC LIMIT ?`,
 			afterSeq, limit,
 		)

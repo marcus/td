@@ -52,6 +52,7 @@ var mutatingCommands = map[string]bool{
 	"approve": true,
 	"reject":  true,
 	"log":     true,
+	"redact":  true,
 	"handoff": true,
 	"link":    true,
 	"unlink":  true,
@@ -297,7 +298,7 @@ func pushBatchWithRetry(client *syncclient.Client, projectID string, req *synccl
 
 // startupSyncSkipCommands lists commands that should not trigger startup auto-sync.
 var startupSyncSkipCommands = map[string]bool{
-	"sync": true, "auth": true, "login": true, "version": true, "help": true, "handoff": true,
+	"sync": true, "auth": true, "login": true, "version": true, "help": true, "handoff": true, "redact": true,
 }
 
 // autoSyncOnStartup runs a one-time push+pull at process start if configured.

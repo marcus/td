@@ -296,6 +296,12 @@ func (db *DB) updateIssueAndLogFromPrevious(issue, prev *models.Issue, sessionID
 func (db *DB) updateIssueAndLogFromPreviousStore(store reviewSyncStore, issue, prev *models.Issue, sessionID string, actionType models.ActionType) error {
 	// An issue landing on open is unclaimed work: release the implementer
 	// claim here, once, for every surface. See releaseClaimOnOpen.
+	if err := preserveRedactedIssue(store, issue); err != nil {
+		return err
+	}
+	if err := preserveRedactedIssue(store, prev); err != nil {
+		return err
+	}
 	releaseClaimOnOpen(issue)
 
 	// Review invalidation must succeed before the issue mutation. The review
@@ -519,6 +525,12 @@ func (db *DB) updateIssueAndLogFromPreviousWithReviewMetaStore(
 ) error {
 	// Same invariant as the plain writer: open is unclaimed. See
 	// releaseClaimOnOpen.
+	if err := preserveRedactedIssue(store, issue); err != nil {
+		return err
+	}
+	if err := preserveRedactedIssue(store, prev); err != nil {
+		return err
+	}
 	releaseClaimOnOpen(issue)
 
 	// Approve / close-after-review are NOT review-invalidating: status goes
