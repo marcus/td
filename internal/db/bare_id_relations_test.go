@@ -1,6 +1,7 @@
 package db
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/marcus/td/internal/models"
@@ -36,8 +37,41 @@ func TestRelationGettersAcceptBareIDs(t *testing.T) {
 		t.Fatalf("AddLog failed: %v", err)
 	}
 
+	if err := database.AddHandoff(&models.Handoff{IssueID: dependent.ID, Done: []string{"done"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AddGitSnapshot(&models.GitSnapshot{IssueID: dependent.ID, Event: "start", CommitSHA: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.LinkFile(dependent.ID, "main.go", models.FileRole("implementation"), "abc123"); err != nil {
+		t.Fatal(err)
+	}
+
 	bareDependent := stripPrefix(t, dependent.ID)
 	bareBlocker := stripPrefix(t, blocker.ID)
+
+	for _, getter := range []struct {
+		name string
+		get  func(string) (any, error)
+	}{
+		{"GetLatestHandoff", func(id string) (any, error) { return database.GetLatestHandoff(id) }},
+		{"GetStartSnapshot", func(id string) (any, error) { return database.GetStartSnapshot(id) }},
+		{"GetLinkedFiles", func(id string) (any, error) { return database.GetLinkedFiles(id) }},
+	} {
+		t.Run(getter.name, func(t *testing.T) {
+			prefixed, err := getter.get(dependent.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bare, err := getter.get(bareDependent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(prefixed, bare) {
+				t.Fatalf("prefixed %#v != bare %#v", prefixed, bare)
+			}
+		})
+	}
 
 	t.Run("GetDependencies", func(t *testing.T) {
 		prefixed, err := database.GetDependencies(dependent.ID)
