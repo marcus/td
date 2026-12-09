@@ -4,11 +4,21 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/marcus/td/internal/version"
 )
 
 const updateCacheArg = "--internal-update-cache"
+
+func updateCheckDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TD_UPDATE_CHECK_DISABLE"))) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
 
 // A separate short-lived process lets even fast commands refresh the cache
 // without waiting for the network. Its streams are disconnected from the CLI.
@@ -24,7 +34,7 @@ func startUpdateCacheRefresh() {
 }
 
 func automaticUpdateCheck(refresh func()) {
-	if version.IsDevelopmentVersion(versionStr) {
+	if updateCheckDisabled() || version.IsDevelopmentVersion(versionStr) {
 		return
 	}
 	cached, err := version.LoadCache()

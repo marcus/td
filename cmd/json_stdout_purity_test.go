@@ -77,6 +77,7 @@ func runTD(t *testing.T, dir string, args ...string) (stdout, stderr string) {
 	// Keep the child off the developer's real config/sync state.
 	cmd.Env = append(os.Environ(),
 		"TD_FEATURE_SYNC_AUTOSYNC=false",
+		"TD_UPDATE_CHECK_DISABLE=1",
 		"HOME="+dir,
 	)
 	_ = cmd.Run() // these invocations are expected to exit non-zero

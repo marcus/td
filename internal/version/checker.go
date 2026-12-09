@@ -31,13 +31,21 @@ func CheckAsync(currentVersion string) tea.Cmd {
 		// Cache miss or invalid, fetch from GitHub
 		result := Check(currentVersion)
 
-		// Only cache successful checks (don't cache network errors)
+		// Cache successful checks for cacheTTL, and record a short backoff
+		// on network/API errors so offline or rate-limited CLI runs do not
+		// spawn a new check worker on every command.
 		if result.Error == nil {
 			_ = SaveCache(&CacheEntry{
 				LatestVersion:  result.LatestVersion,
 				CurrentVersion: currentVersion,
 				CheckedAt:      time.Now(),
 				HasUpdate:      result.HasUpdate,
+			})
+		} else {
+			_ = SaveCache(&CacheEntry{
+				CurrentVersion: currentVersion,
+				CheckedAt:      time.Now(),
+				Failed:         true,
 			})
 		}
 

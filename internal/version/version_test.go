@@ -22,6 +22,14 @@ func TestIsDevelopmentVersion(t *testing.T) {
 		{"devel+git.sha.abc123def", true},
 		{"devel+20240101", true},
 
+		// Go pseudo-versions and dirty/git-describe builds
+		{"v0.69.1-0.20261209161516-fe3b95d7bc4e", true},
+		{"v0.69.1-0.20261209161516-fe3b95d7bc4e+dirty", true},
+		{"v0.0.0-20261209161516-fe3b95d7bc4e", true},
+		{"v0.69.0-5-gfe3b95d", true},
+		{"v0.69.0-dirty", true},
+		{"v0.69.0+dirty", true},
+
 		// Valid release versions (should be false)
 		{"v0.1.0", false},
 		{"0.1.0", false},

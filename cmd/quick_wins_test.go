@@ -21,7 +21,7 @@ func TestEpicCreateRichTextRegression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	for _, flag := range []string{"", "--desc", "--description", "--body", "--notes", "--description-file"} {
 		t.Run(flag, func(t *testing.T) {
 			args := []string{"epic", "create", "Epic regression coverage", "--json"}
@@ -54,7 +54,7 @@ func TestQueryJSONOutputConflict(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			child := exec.Command(buildTD(t), "query", "is(open)", "--json", "-o", format)
 			child.Dir = t.TempDir()
-			child.Env = append(os.Environ(), "HOME="+child.Dir, "TD_FEATURE_SYNC_AUTOSYNC=false")
+			child.Env = append(os.Environ(), "HOME="+child.Dir, "TD_FEATURE_SYNC_AUTOSYNC=false", "TD_UPDATE_CHECK_DISABLE=1")
 			var stdout bytes.Buffer
 			child.Stdout = &stdout
 			if err := child.Run(); err == nil {
@@ -84,7 +84,9 @@ func TestInitUsesMainWorktreeRoot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			database.Close()
+			if err := database.Close(); err != nil {
+				t.Fatal(err)
+			}
 			worktree := filepath.Join(t.TempDir(), "worktree")
 			runGit(t, main, "worktree", "add", "-b", "test-worktree", worktree)
 			for range 2 {
@@ -113,12 +115,12 @@ func TestAutomaticUpdateCachedNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 	diagnostics, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer diagnostics.Close()
+	defer func() { _ = diagnostics.Close() }()
 	oldOut, oldErr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = out, diagnostics
 	automaticUpdateCheck(func() { t.Fatal("valid cache triggered refresh") })
@@ -147,9 +149,13 @@ func TestAutomaticUpdateRefreshBoundaries(t *testing.T) {
 		{"expired", "v0.69.0", &version.CacheEntry{CurrentVersion: "v0.69.0", CheckedAt: time.Now().Add(-7 * time.Hour)}, true},
 		{"version changed", "v0.70.0", &version.CacheEntry{CurrentVersion: "v0.69.0", CheckedAt: time.Now()}, true},
 		{"current", "v0.69.0", &version.CacheEntry{CurrentVersion: "v0.69.0", CheckedAt: time.Now()}, false},
+		{"recent failure backoff", "v0.69.0", &version.CacheEntry{CurrentVersion: "v0.69.0", CheckedAt: time.Now(), Failed: true}, false},
+		{"expired failure backoff", "v0.69.0", &version.CacheEntry{CurrentVersion: "v0.69.0", CheckedAt: time.Now().Add(-20 * time.Minute), Failed: true}, true},
 		{"development", "devel+abcdef", nil, false},
+		{"pseudo-version", "v0.69.1-0.20261209161516-fe3b95d7bc4e", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TD_UPDATE_CHECK_DISABLE", "")
 			versionStr = tc.current
 			if tc.cache != nil {
 				if err := version.SaveCache(tc.cache); err != nil {
@@ -163,6 +169,11 @@ func TestAutomaticUpdateRefreshBoundaries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("env disabled", func(t *testing.T) {
+		t.Setenv("TD_UPDATE_CHECK_DISABLE", "1")
+		versionStr = "v0.69.0"
+		automaticUpdateCheck(func() { t.Fatal("disabled check triggered refresh") })
+	})
 }
 
 // Exercise Execute with a release build; ordinary test binaries use a dev
@@ -184,7 +195,7 @@ func TestAutomaticUpdateReleaseJSONPurity(t *testing.T) {
 	}
 	child := exec.Command(bin, "version", "--check=false", "--json")
 	child.Dir = dir
-	child.Env = append(os.Environ(), "TD_FEATURE_SYNC_AUTOSYNC=false")
+	child.Env = append(os.Environ(), "TD_FEATURE_SYNC_AUTOSYNC=false", "TD_UPDATE_CHECK_DISABLE=")
 	var stdout, stderr bytes.Buffer
 	child.Stdout, child.Stderr = &stdout, &stderr
 	if err := child.Run(); err != nil {

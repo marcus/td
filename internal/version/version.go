@@ -69,12 +69,26 @@ func Check(currentVersion string) CheckResult {
 	return result
 }
 
+// pseudoVersionRegex matches Go module pseudo-versions stamped by go build
+// (e.g. v0.69.1-0.20261209161516-fe3b95d7bc4e or v0.0.0-20261209161516-fe3b95d7bc4e+dirty)
+// and git describe dev builds (e.g. v0.69.0-5-gfe3b95d).
+var (
+	pseudoVersionRegex = regexp.MustCompile(`^v?\d+\.\d+\.\d+-(?:0\.)?\d{14}-[0-9a-f]{12}(\+dirty)?$`)
+	gitDescribeRegex   = regexp.MustCompile(`^v?\d+\.\d+\.\d+-\d+-g[0-9a-f]+(-dirty)?$`)
+)
+
 // IsDevelopmentVersion returns true for non-release versions.
 func IsDevelopmentVersion(v string) bool {
 	if v == "" || v == "unknown" || v == "dev" || v == "devel" {
 		return true
 	}
 	if strings.HasPrefix(v, "devel+") {
+		return true
+	}
+	if strings.HasSuffix(v, "+dirty") || strings.HasSuffix(v, "-dirty") {
+		return true
+	}
+	if pseudoVersionRegex.MatchString(v) || gitDescribeRegex.MatchString(v) {
 		return true
 	}
 	return false

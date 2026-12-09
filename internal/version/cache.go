@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	cacheFile = "version_cache.json"
-	cacheTTL  = 6 * time.Hour
+	cacheFile         = "version_cache.json"
+	cacheTTL          = 6 * time.Hour
+	failureBackoffTTL = 15 * time.Minute
 )
 
 // CacheEntry stores cached version check result.
@@ -18,6 +19,7 @@ type CacheEntry struct {
 	CurrentVersion string    `json:"currentVersion"`
 	CheckedAt      time.Time `json:"checkedAt"`
 	HasUpdate      bool      `json:"hasUpdate"`
+	Failed         bool      `json:"failed,omitempty"`
 }
 
 // cachePath returns the full path to the cache file.
@@ -67,7 +69,7 @@ func SaveCache(entry *CacheEntry) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
@@ -88,7 +90,11 @@ func IsCacheValid(entry *CacheEntry, currentVersion string) bool {
 	if entry.CurrentVersion != currentVersion {
 		return false
 	}
-	if time.Since(entry.CheckedAt) >= cacheTTL {
+	ttl := cacheTTL
+	if entry.Failed {
+		ttl = failureBackoffTTL
+	}
+	if time.Since(entry.CheckedAt) >= ttl {
 		return false
 	}
 	return true

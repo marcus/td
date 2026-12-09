@@ -79,7 +79,9 @@ func Execute() {
 	// This worker only refreshes the version cache, without project, sync, or
 	// analytics hooks. CheckAsync applies the usual cache TTL and HTTP timeout.
 	if len(os.Args) == 2 && os.Args[1] == updateCacheArg {
-		_ = version.CheckAsync(versionStr)()
+		if !updateCheckDisabled() {
+			_ = version.CheckAsync(versionStr)()
+		}
 		return
 	}
 	automaticUpdateCheck(startUpdateCacheRefresh)
