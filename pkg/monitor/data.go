@@ -162,6 +162,15 @@ func FetchDataWithSearchMode(database *db.DB, sessionID string, startedAt time.T
 		currentSessionID = sess.ID
 	}
 
+	// Capture the database + config change token after session.GetOrCreate
+	// (which updates sessions.last_activity on this connection) and before the
+	// read queries below so any concurrent write during the read pass still
+	// triggers a refresh on the next tick.
+	if sourceFP, err := captureSourceFingerprint(database, database.BaseDir()); err == nil {
+		msg.sourceFingerprint = sourceFP
+		msg.hasSourceFingerprint = true
+	}
+
 	// Resolve policy mode for the session's project so the categorization
 	// matches CLI / serve decisions. Falls back to strict on error.
 	mode := resolveMonitorPolicyMode(database.BaseDir())

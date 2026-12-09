@@ -272,6 +272,13 @@ type Model struct {
 	// every value copy of the model shares one cache. Nil for models built by
 	// struct literal (tests), which renders without caching.
 	modalRender *modalRenderCache
+
+	// Idle tick skip state: caches the DB/config/view fingerprint of the last
+	// full refresh so unchanged periodic ticks skip redundant DB queries.
+	lastRefreshFingerprint  refreshFingerprint
+	hasRefreshFingerprint   bool
+	lastFullRefreshAt       time.Time
+	fallbackRefreshInterval time.Duration
 }
 
 // NewModel creates a new monitor model
@@ -653,13 +660,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// alive. Without this, opening a form (or other overlay that intercepts all
 	// messages) would swallow the TickMsg, preventing scheduleTick() from being
 	// called, permanently breaking the periodic refresh cycle.
-	if _, ok := msg.(TickMsg); ok {
-		cmds := []tea.Cmd{m.fetchData(), m.scheduleTick()}
-		if m.TaskListMode == TaskListModeBoard && m.BoardMode.Board != nil {
-			cmds = append(cmds, m.fetchBoardIssues(m.BoardMode.Board.ID))
-		}
-		if modalCmd := m.fetchModalDataIfOpen(); modalCmd != nil {
-			cmds = append(cmds, modalCmd)
+	if tickMsg, ok := msg.(TickMsg); ok {
+		cmds := []tea.Cmd{m.scheduleTick()}
+		if m.shouldRefreshOnTick(time.Time(tickMsg)) {
+			cmds = append(cmds, m.fetchData())
+			if m.TaskListMode == TaskListModeBoard && m.BoardMode.Board != nil {
+				cmds = append(cmds, m.fetchBoardIssues(m.BoardMode.Board.ID))
+			}
+			if modalCmd := m.fetchModalDataIfOpen(); modalCmd != nil {
+				cmds = append(cmds, modalCmd)
+			}
 		}
 		// Periodic auto-sync (backup path — primary sync runs in independent goroutine
 		// in cmd/monitor.go, since BubbleTea Cmd dispatch can stall under some PTYs)
@@ -804,6 +814,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ActiveSessions = msg.ActiveSessions
 		m.HasIssues = msg.HasIssues
 		m.LastRefresh = msg.Timestamp
+		if msg.hasSourceFingerprint {
+			viewFP := msg.viewFingerprint
+			if !msg.hasViewFingerprint {
+				viewFP = m.currentViewFingerprint()
+			}
+			m.lastRefreshFingerprint = refreshFingerprint{
+				source: msg.sourceFingerprint,
+				view:   viewFP,
+			}
+			m.hasRefreshFingerprint = true
+			if !msg.Timestamp.IsZero() {
+				m.lastFullRefreshAt = msg.Timestamp
+			} else {
+				m.lastFullRefreshAt = time.Now()
+			}
+		}
 
 		// Build flattened rows for selection
 		m.buildCurrentWorkRows()
@@ -831,6 +857,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			modal.ParentEpic = msg.ParentEpic
 			modal.HasActiveApproval = msg.HasActiveApproval
 			modal.Reviews = msg.Reviews
+			if msg.Error == nil && m.hasRefreshFingerprint {
+				m.lastRefreshFingerprint.view.modalIssueID = msg.IssueID
+			}
 			if isInitialLoad {
 				modal.ParentEpicFocused = false // Only reset focus on initial load
 			}
@@ -1033,6 +1062,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.Error != nil {
 				m.StatusMessage = "Error loading board issues: " + msg.Error.Error()
 				m.StatusIsError = true
+			} else if m.hasRefreshFingerprint {
+				m.lastRefreshFingerprint.view.taskListMode = m.TaskListMode
+				m.lastRefreshFingerprint.view.activeBoardID = msg.BoardID
+				m.lastRefreshFingerprint.view.boardStatusMask = boardStatusFilterMask(m.BoardMode.StatusFilter)
 			}
 			// Apply search filter to board issues (for both backlog and swimlanes)
 			filteredIssues := filterBoardIssuesByQuery(msg.Issues, m.SearchQuery)
@@ -1166,8 +1199,19 @@ func (m Model) scheduleTick() tea.Cmd {
 
 // fetchData returns a command that fetches all data and sends a RefreshDataMsg
 func (m Model) fetchData() tea.Cmd {
+	baseDir := configBaseDir(m.DB, m.BaseDir)
+	viewFP := m.currentViewFingerprint()
 	return func() tea.Msg {
 		data := FetchData(m.DB, m.SessionID, m.StartedAt, m.SearchQuery, m.IncludeClosed, m.SortMode)
+		if data.hasSourceFingerprint && m.DB != nil && m.DB.BaseDir() == "" && baseDir != "" {
+			if cfgStat, err := statConfigFile(baseDir); err == nil {
+				data.sourceFingerprint.config = cfgStat
+			} else {
+				data.hasSourceFingerprint = false
+			}
+		}
+		data.viewFingerprint = viewFP
+		data.hasViewFingerprint = true
 		return data
 	}
 }

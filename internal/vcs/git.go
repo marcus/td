@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -240,11 +241,25 @@ func (g *gitProvider) runGit(args ...string) (string, error) {
 	return g.runGitContext(context.Background(), args...)
 }
 
+func envWithOptionalLocksDisabled(base []string) []string {
+	env := make([]string, 0, len(base)+1)
+	for _, entry := range base {
+		if k, _, ok := strings.Cut(entry, "="); ok && strings.EqualFold(k, "GIT_OPTIONAL_LOCKS") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, "GIT_OPTIONAL_LOCKS=0")
+}
+
 func (g *gitProvider) runGitContext(ctx context.Context, args ...string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
+	// Disable optional index locks so read-only git queries never contend with
+	// concurrent git commands in another terminal on .git/index.lock.
+	cmd.Env = envWithOptionalLocksDisabled(os.Environ())
 	// Bound pipe cleanup even if an external git helper leaves inherited pipes open.
 	cmd.Dir = g.dir
 	cmd.WaitDelay = 100 * time.Millisecond
