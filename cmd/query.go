@@ -111,6 +111,11 @@ BOARDS:
 	GroupID: "query",
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		outputFormat, _ := cmd.Flags().GetString("output")
+		if jsonMode(cmd) && cmd.Flags().Changed("output") && outputFormat != "json" {
+			return fmt.Errorf("--json cannot be combined with --output %s; use --output json or remove --json", outputFormat)
+		}
+
 		// Handle special flags
 		if showExamples, _ := cmd.Flags().GetBool("examples"); showExamples {
 			printQueryExamples()
@@ -194,7 +199,6 @@ BOARDS:
 		results := res.Issues
 
 		// Output
-		outputFormat, _ := cmd.Flags().GetString("output")
 		// The global --json flag is an alias for -o json rather than a second
 		// JSON shape: both emit the bare issue array `td list --json` emits.
 		if jsonMode(cmd) {

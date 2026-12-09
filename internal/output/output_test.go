@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/marcus/td/internal/models"
 )
 
@@ -388,6 +390,25 @@ func TestFormatIssueShortNoPoints(t *testing.T) {
 	}
 	if strings.Contains(result, "pts") {
 		t.Error("Should not contain pts when points is 0")
+	}
+}
+
+func TestFormatIssueShortPlainWhenStdoutIsNotATerminal(t *testing.T) {
+	saved := lipgloss.Writer.Profile
+	lipgloss.Writer.Profile = colorprofile.NoTTY
+	t.Cleanup(func() { lipgloss.Writer.Profile = saved })
+
+	issue := &models.Issue{
+		ID:       "td-6baac1",
+		Title:    "Piped output",
+		Status:   models.StatusInReview,
+		Type:     models.TypeBug,
+		Priority: models.PriorityP1,
+	}
+
+	got := FormatIssueShort(issue)
+	if want := "td-6baac1  [P1]  Piped output  bug  [in_review]"; got != want {
+		t.Errorf("FormatIssueShort with stdout not a terminal = %q, want %q", got, want)
 	}
 }
 
@@ -1055,5 +1076,22 @@ func TestDescriptionSanitizedAtBoundaryNotInRenderer(t *testing.T) {
 	issue.Description = "para one\n\npara two"
 	if got := FormatIssueLong(issue, nil, nil); !strings.Contains(got, "para one\n\npara two") {
 		t.Errorf("multi-line description should render unchanged:\n%s", got)
+	}
+}
+
+func TestNoColorAcceptsAnyNonEmptyValue(t *testing.T) {
+	saved := lipgloss.Writer.Profile
+	lipgloss.Writer.Profile = colorprofile.TrueColor
+	t.Cleanup(func() { lipgloss.Writer.Profile = saved })
+	for _, value := range []string{"1", "yes", "please", "0"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("NO_COLOR", value)
+			if got := FormatStatus(models.StatusOpen); got != "[open]" {
+				t.Fatalf("colored status: %q", got)
+			}
+			if got := renderStyle(errorStyle, "ERROR: failure"); got != "ERROR: failure" {
+				t.Fatalf("colored diagnostic: %q", got)
+			}
+		})
 	}
 }

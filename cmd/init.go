@@ -25,7 +25,7 @@ var initCmd = &cobra.Command{
 
 		// Check if already initialized
 		if _, err := os.Stat(filepath.Join(baseDir, ".todos")); err == nil {
-			output.Warning(".todos/ already exists")
+			output.Warning(".todos/ already exists at %s (using this project root)", baseDir)
 			return nil
 		}
 
