@@ -2,6 +2,17 @@
 
 All notable changes to td are documented in this file.
 
+## [Unreleased]
+
+### Multi-agent orchestration
+
+- **`td delegate <id>` declares who implements and who reviews.** `--implementer <label>` and `--reviewer <label>` record the actor (use the sub-agent's `TD_CONTEXT_ID`; `@me` means your own label), `--clear-implementer` / `--clear-reviewer` revert to session inference, `--reason` is recorded, and `--show` / `--json` print the declarations with their history. When an implementer is declared, `td approve` and `td close` decide self-review against the declared actor instead of session history: a reviewer that collapsed into the implementer's session counts as independent, and an implementer that rotated its session still needs `--self-review` or `--reviewed-by`. Strict mode only gets stricter. Issues without a declaration behave exactly as before.
+- **`td verify <id>` records structured proof.** `--verdict pass|fail|skip` with `--cmd`, `--ref` (defaults to HEAD, `+dirty` when uncommitted), `--artifact` and `--note`. `td verify <id>` lists records, and `td show` / `td show --json` include them under `verifications` alongside `declared_roles`.
+- **Parallel agents can each hold their own work session (#94).** Active work sessions were already stored per agent session; now `td ws active [id|name]` shows or switches the caller's own, `td ws list --active` shows the work sessions any agent holds, and `td ws list` reports another agent's open work session as active (with `held_by` and `current` in JSON) instead of abandoned. The legacy global active work session in `config.json` now only reaches the session that started it.
+- **Agent detection recognizes Antigravity (`agy`), opencode, Amp, pi and clara-ui.** `TD_AGENT=<name>` names the agent explicitly, and `CLARA_UI_AGENT` / `OPENCODE` identify harnesses that run as a generic node or bun process. Short names (`pi`, `amp`, `agy`) match only an exact process name.
+
+Schema version 39 adds the `issue_role_delegations` and `issue_verifications` tables. Both are local-only for now and do not sync.
+
 ## [v0.69.0] - 2026-10-19
 
 ### CLI

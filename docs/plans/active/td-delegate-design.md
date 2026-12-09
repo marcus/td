@@ -1,6 +1,6 @@
 # Design Spec: `td delegate` — Explicit Implementer/Reviewer Roles
 
-Status: design only — no implementation in epic `td-124499`. This note defines the
+Status: D1-D3 and the D4/D5 CLI parts are implemented on `feat/v071-multi-agent` (schema v39, `td delegate`, precedence in `reviewpolicy`, CLI approve/close wiring, `td show`). Not yet done: `internal/serve` and `pkg/monitor` callers, the declared-but-never-started warning, and sync (D6). Originally a design-only note in epic `td-124499`. It defines the
 canonical identity model and the migration story from context_id keying.
 Created: 2026-06-20
 Task: `td-d7fd80` (parent epic `td-124499`)
