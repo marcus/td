@@ -382,6 +382,11 @@ type RefreshDataMsg struct {
 	ActiveSessions []string
 	HasIssues      bool // any non-deleted issue exists in the project DB
 	Timestamp      time.Time
+
+	sourceFingerprint    sourceFingerprint
+	hasSourceFingerprint bool
+	viewFingerprint      viewFingerprint
+	hasViewFingerprint   bool
 }
 
 // IssueDetailsMsg carries fetched issue details for the modal
