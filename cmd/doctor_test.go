@@ -148,13 +148,13 @@ func TestDoctorHealthyCheckIsReadOnly(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/healthz":
-			fmt.Fprint(w, `{"status":"ok"}`)
+			_, _ = fmt.Fprint(w, `{"status":"ok"}`)
 		case "/v1/projects":
 			if r.Header.Get("Authorization") != "Bearer doctor-test-key" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			fmt.Fprint(w, `[]`)
+			_, _ = fmt.Fprint(w, `[]`)
 		default:
 			t.Errorf("unexpected doctor request: %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)

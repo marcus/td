@@ -64,7 +64,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		if !interactive {
 			return false
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s? [y/N]: ", description)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s? [y/N]: ", description)
 		response, _ := reader.ReadString('\n')
 		response = strings.ToLower(strings.TrimSpace(response))
 		return response == "y" || response == "yes"
@@ -94,13 +94,13 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 }
 
 func printDoctorChecks(w io.Writer, section string, checks []doctorCheck) {
-	fmt.Fprintln(w, section)
+	_, _ = fmt.Fprintln(w, section)
 	for _, c := range checks {
-		fmt.Fprintf(w, "  %-23s %s", c.Name, strings.ToUpper(c.Status))
+		_, _ = fmt.Fprintf(w, "  %-23s %s", c.Name, strings.ToUpper(c.Status))
 		if c.Message != "" {
-			fmt.Fprintf(w, " (%s)", c.Message)
+			_, _ = fmt.Fprintf(w, " (%s)", c.Message)
 		}
-		fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(w)
 	}
 }
 
