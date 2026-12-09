@@ -1,6 +1,7 @@
 package db
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -1804,5 +1805,53 @@ func TestGetStartSnapshot_IgnoresHandoffEvents(t *testing.T) {
 	}
 	if retrieved != nil {
 		t.Error("GetStartSnapshot should only return 'start' events, not 'handoff'")
+	}
+}
+
+// GetHandoffs lists newest first, accepts a bare issue id, and breaks a
+// same-instant tie by insertion order so GetLatestHandoff equals the first.
+func TestGetHandoffs_OrderAndNormalizedID(t *testing.T) {
+	db, err := Initialize(t.TempDir())
+	if err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	issue := &models.Issue{Title: "Handoff history"}
+	if err := db.CreateIssue(issue); err != nil {
+		t.Fatalf("CreateIssue failed: %v", err)
+	}
+
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, h := range []models.Handoff{
+		{ID: "ho-zzz-old", IssueID: issue.ID, SessionID: "ses_a", Done: []string{"first"}, Timestamp: base},
+		{ID: "ho-aaa-tie1", IssueID: issue.ID, SessionID: "ses_a", Done: []string{"second"}, Timestamp: base.Add(time.Minute)},
+		{ID: "ho-bbb-tie2", IssueID: issue.ID, SessionID: "ses_a", Done: []string{"third"}, Timestamp: base.Add(time.Minute)},
+	} {
+		h := h
+		if err := db.InsertHandoffRaw(&h); err != nil {
+			t.Fatalf("InsertHandoffRaw: %v", err)
+		}
+	}
+
+	bare := strings.TrimPrefix(issue.ID, "td-")
+	got, err := db.GetHandoffs(bare)
+	if err != nil {
+		t.Fatalf("GetHandoffs: %v", err)
+	}
+	var order []string
+	for _, h := range got {
+		order = append(order, h.Done[0])
+	}
+	if want := []string{"third", "second", "first"}; strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+
+	latest, err := db.GetLatestHandoff(bare)
+	if err != nil || latest == nil {
+		t.Fatalf("GetLatestHandoff: %v, %v", latest, err)
+	}
+	if latest.ID != got[0].ID {
+		t.Errorf("latest = %s, want first of GetHandoffs %s", latest.ID, got[0].ID)
 	}
 }

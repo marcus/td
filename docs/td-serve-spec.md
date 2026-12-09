@@ -222,16 +222,21 @@ Do not JSON-marshal monitor internal structs directly.
 #### `GET /v1/issues`
 
 Query params:
-- `status` (repeatable)
-- `type` (repeatable)
-- `priority` (repeatable)
+- `status` (repeatable, comma-separated allowed): `open|in_progress|blocked|in_review|closed` (`in-progress` and `review` aliases accepted)
+- `type` (repeatable, comma-separated allowed): `bug|feature|task|epic|chore` (`story` alias to `feature`)
+- `priority` (repeatable, comma-separated allowed): `P0..P4` (numeric aliases `0..4` and case-insensitive `p1` accepted)
+- `labels` (or `label`; repeatable, comma-separated allowed): issue must carry every label
+- `epic` (or `epic_id`): limit to an epic's descendants
+- `q`: a TDQ expression evaluated server-side (see below)
 - `search`
 - `search_mode=auto|text|tdq` (default `auto`)
 - `include_closed=true|false` (default `false`)
-- `sort=priority|created|updated|id` (default `priority`)
+- `sort=priority|created|updated|id|title|status|type|points` (default `priority`)
 - `order=asc|desc` (default: `asc` for `priority`/`id`, `desc` for `created`/`updated`)
 - `limit` (default `200`, max `1000`)
 - `offset` (default `0`)
+
+Every other parameter is rejected; see [Query parameter validation](#query-parameter-validation).
 
 Response:
 
@@ -247,6 +252,39 @@ Response:
   }
 }
 ```
+
+List issues use the same issue DTO as `GET /v1/issues/{id}`, including
+`available_transitions` for the calling session, with two differences:
+`description` and `acceptance` are empty strings (fetch the issue for them), and
+`dependency_summary` is present when the issue has unresolved blockers.
+
+##### TDQ queries: `?q=<tdq>`
+
+`GET /v1/issues?q=<tdq>` runs a TDQ expression (the language of `td query`)
+server-side and returns the canonical list response above, so an issue reads
+identically whether it came from `?q=`, a plain list, or `?status=` filtering.
+
+```bash
+curl -G "http://127.0.0.1:$PORT/v1/issues" --data-urlencode 'q=type = bug AND priority <= P1'
+```
+
+- The expression decides the result set, like `td query`: the default
+  open-only filter does not apply, so closed matches are included. Write
+  `status != closed` in the expression, or pass `include_closed=false`, to
+  exclude them.
+- `status`, `type`, `priority`, `labels`, `epic` and `include_closed=false`
+  narrow the TDQ result further. `sort`/`order` apply unless the expression has
+  its own `sort:` clause, which wins.
+- `limit`/`offset`/`total`/`has_more` paginate the TDQ result.
+- `@me` resolves to the server's session.
+- `q` cannot be combined with `search` (400 `validation_error`).
+- A malformed or invalid expression answers 400 `validation_error` whose
+  `error.message` is TDQ's own message, e.g.
+  `parse error at line 1, column 8: expected value (expected identifier, string, number, date, or special value, got EOF)`,
+  and `error.details.fields[0]` is `{"field": "q", "rule": "tdq", ...}`.
+
+`search` with `search_mode=tdq|auto` remains supported for existing clients;
+new clients should prefer `q`.
 
 #### `GET /v1/issues/{id}`
 
@@ -281,6 +319,30 @@ Response:
 Interpretation:
 - `dependencies`: outgoing edges from `{id}` to blockers.
 - `blocked_by`: incoming edges from dependents to `{id}`.
+
+Query params:
+- `with` (repeatable, comma-separated): opt-in includes. Accepted tokens:
+  - `reviews`: `issue.reviews`, the issue's full review history.
+  - `handoffs`: `data.handoffs`, every handoff of the issue, newest first, each
+    in the same shape as `latest_handoff` (`[]` when there are none).
+    `latest_handoff` is unchanged and always equals `handoffs[0]`.
+
+  `with=reviews,handoffs` asks for both. An unknown token (e.g. `with=handof`)
+  is a 400 `validation_error`, as is any parameter other than `with`.
+
+```json
+{
+  "ok": true,
+  "data": {
+    "issue": {},
+    "latest_handoff": {"id": "ho-2", "issue_id": "td-abc123", "session_id": "ses_1", "done": ["Second pass"], "remaining": [], "decisions": [], "uncertain": [], "timestamp": "2026-01-02T03:05:00Z"},
+    "handoffs": [
+      {"id": "ho-2", "issue_id": "td-abc123", "session_id": "ses_1", "done": ["Second pass"], "remaining": [], "decisions": [], "uncertain": [], "timestamp": "2026-01-02T03:05:00Z"},
+      {"id": "ho-1", "issue_id": "td-abc123", "session_id": "ses_1", "done": ["First pass"], "remaining": ["Second pass"], "decisions": [], "uncertain": [], "timestamp": "2026-01-02T03:04:00Z"}
+    ]
+  }
+}
+```
 
 #### `POST /v1/issues`
 
@@ -712,13 +774,45 @@ Reconnect behavior:
 ### Query validation
 
 - Board `query` must parse as TDQ; return `validation_error` on parse failure.
+- `q` on `GET /v1/issues` must parse and validate as TDQ; return `validation_error` carrying TDQ's message on failure.
 - `search_mode=tdq` must parse as TDQ; return `validation_error` on parse failure.
 - `search_mode=auto` must fallback to plain-text search on parse/execute failure.
 
+### Query parameter validation
+
+`GET /v1/issues` and `GET /v1/issues/{id}` validate their query strings
+strictly and never fail open: a filter is either applied or the request fails.
+Each of these is a 400 `validation_error`:
+
+- An unknown parameter name (`staus=open`, `nonsense=1`). Rule `unknown_parameter`.
+- An invalid value on a known parameter: `status=bogus`, `type=bogus`,
+  `priority=P9`, `limit=abc`, `offset=-1`, `sort=bogus`, `order=sideways`,
+  `include_closed=maybe`, `search_mode=fuzzy`, `with=bogus`. One bad token in a
+  comma-separated list fails the request (`status=open,bogus`).
+- A single-valued parameter given more than once (`limit=10&limit=abc`). Only
+  `status`, `type`, `priority`, `labels`/`label` and `with` repeat.
+
+An empty value (`status=`) means "no filter" and is accepted.
+
+`error.details.fields` lists every problem with `field` (the parameter name),
+`rule`, `value` and, where useful, `expected`. `error.message` joins the
+per-field messages so a client can show it directly:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "validation_error",
+    "message": "unknown query parameter \"staus\"",
+    "details": {"fields": [{"field": "staus", "rule": "unknown_parameter", "message": "unknown query parameter \"staus\""}]}
+  }
+}
+```
+
 ### Pagination
 
-- `limit` must be integer in `[1, 1000]`.
-- `offset` must be integer `>= 0`.
+- `limit` must be an integer in `[1, 1000]`.
+- `offset` must be an integer `>= 0`.
 
 ## Authentication
 

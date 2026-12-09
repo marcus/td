@@ -284,14 +284,16 @@ func decodeHandoffList(raw string, dst *[]string) error {
 	return err
 }
 
-// GetLatestHandoff retrieves the latest handoff for an issue
+// GetLatestHandoff retrieves the latest handoff for an issue. It orders exactly
+// like GetHandoffs, so it always equals GetHandoffs(issueID)[0].
 func (db *DB) GetLatestHandoff(issueID string) (*models.Handoff, error) {
+	issueID = NormalizeIssueID(issueID)
 	var handoff models.Handoff
 	var doneJSON, remainingJSON, decisionsJSON, uncertainJSON string
 
 	err := db.conn.QueryRow(`
 		SELECT CAST(id AS TEXT), issue_id, session_id, done, remaining, decisions, uncertain, timestamp
-		FROM handoffs WHERE issue_id = ? ORDER BY timestamp DESC LIMIT 1
+		FROM handoffs WHERE issue_id = ? ORDER BY timestamp DESC, rowid DESC LIMIT 1
 	`, issueID).Scan(
 		&handoff.ID, &handoff.IssueID, &handoff.SessionID,
 		&doneJSON, &remainingJSON, &decisionsJSON, &uncertainJSON, &handoff.Timestamp,
@@ -320,13 +322,16 @@ func (db *DB) GetLatestHandoff(issueID string) (*models.Handoff, error) {
 	return &handoff, nil
 }
 
-// GetHandoffs retrieves all handoffs for an issue, ordered by timestamp descending.
+// GetHandoffs retrieves all handoffs for an issue, newest first. Handoffs
+// written in the same instant fall back to insertion order (rowid), newest
+// first. The issue ID is normalized, so "abc123" and "td-abc123" match.
 func (db *DB) GetHandoffs(issueID string) ([]models.Handoff, error) {
+	issueID = NormalizeIssueID(issueID)
 	var handoffs []models.Handoff
 
 	rows, err := db.conn.Query(`
 		SELECT CAST(id AS TEXT), issue_id, session_id, done, remaining, decisions, uncertain, timestamp
-		FROM handoffs WHERE issue_id = ? ORDER BY timestamp DESC
+		FROM handoffs WHERE issue_id = ? ORDER BY timestamp DESC, rowid DESC
 	`, issueID)
 	if err != nil {
 		return nil, err

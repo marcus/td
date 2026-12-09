@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -107,57 +106,41 @@ func applyScopedFocus(ctx HandlerContext, msg *monitor.RefreshDataMsg) {
 // (status, type, priority, labels, epic, search). Pure-function form of
 // (s *Server).handleListIssues.
 func HandleListIssues(ctx HandlerContext, w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
-	// Parse pagination
-	limit := 200
-	if v := q.Get("limit"); v != "" {
-		if parsed, err := strconv.Atoi(v); err == nil {
-			limit = parsed
-		}
-	}
-	offset := 0
-	if v := q.Get("offset"); v != "" {
-		if parsed, err := strconv.Atoi(v); err == nil {
-			offset = parsed
-		}
-	}
-
-	// Validate pagination
-	if errs := ValidatePagination(limit, offset); len(errs) > 0 {
-		WriteValidation(w, errs)
+	p, errs := parseListIssuesParams(r.URL.Query())
+	if len(errs) > 0 {
+		writeQueryValidation(w, errs)
 		return
 	}
 
-	// Parse filters
-	statuses := parseStatusParams(q["status"])
-	types := parseTypeParams(q["type"])
-	priorities := q["priority"]
-	labels := parseStringParams(q["labels"])
-	if len(labels) == 0 {
-		labels = parseStringParams(q["label"])
+	priorities := make([]string, 0, len(p.Priorities))
+	for _, pr := range p.Priorities {
+		priorities = append(priorities, string(pr))
 	}
-	epicID := strings.TrimSpace(q.Get("epic"))
-	if epicID == "" {
-		epicID = strings.TrimSpace(q.Get("epic_id"))
-	}
-	search := q.Get("search")
-	searchMode := q.Get("search_mode") // auto, text, tdq
-	includeClosed := q.Get("include_closed") == "true"
-	sortBy := q.Get("sort")
-	order := q.Get("order")
 
-	// Determine sort column and direction
-	sortCol, sortDesc := resolveSortOptions(sortBy, order)
-
-	// If not include_closed and no explicit status filter, exclude closed
-	if !includeClosed && len(statuses) == 0 {
-		statuses = []models.Status{
-			models.StatusOpen,
-			models.StatusInProgress,
-			models.StatusBlocked,
-			models.StatusInReview,
+	// ?q=<tdq>: the expression decides the result set, like `td query`, so the
+	// default open-only filter does not apply. Explicit status/type/priority/
+	// label/epic params and include_closed=false narrow it further.
+	if p.TDQ != "" {
+		issues, err := query.Execute(ctx.DB, p.TDQ, ctx.SessionID, query.ExecuteOptions{
+			SortBy:   p.SortCol,
+			SortDesc: p.SortDesc,
+		})
+		if err != nil {
+			WriteError(w, ErrInternal, "failed to run TDQ query: "+err.Error(), http.StatusInternalServerError)
+			return
 		}
+		statuses := p.Statuses
+		if len(statuses) == 0 && p.IncludeClosed != nil && !*p.IncludeClosed {
+			statuses = boardOpenStatuses
+		}
+		writeNarrowedIssueList(ctx, w, filterByStatuses(issues, statuses), p, priorities)
+		return
+	}
+
+	statuses := p.Statuses
+	// If not include_closed and no explicit status filter, exclude closed
+	if (p.IncludeClosed == nil || !*p.IncludeClosed) && len(statuses) == 0 {
+		statuses = boardOpenStatuses
 	}
 
 	// Build priority filter string (single value for ListIssuesOptions)
@@ -167,34 +150,11 @@ func HandleListIssues(ctx HandlerContext, w http.ResponseWriter, r *http.Request
 	}
 
 	// Handle TDQ search
+	search, searchMode := p.Search, p.SearchMode
 	if search != "" && (searchMode == "tdq" || searchMode == "auto" || searchMode == "") {
 		issues, err := tryTDQSearch(ctx, search, searchMode, statuses)
 		if err == nil {
-			// TDQ succeeded - apply type, priority filters and pagination manually
-			filtered := filterIssues(issues, types, priorities)
-			filtered = filterByLabels(filtered, labels)
-			if epicID != "" {
-				epicIssues, epicErr := ctx.DB.ListIssues(db.ListIssuesOptions{EpicID: epicID})
-				if epicErr != nil {
-					WriteError(w, ErrInternal, "failed to list epic issues: "+epicErr.Error(), http.StatusInternalServerError)
-					return
-				}
-				allowed := make(map[string]bool, len(epicIssues))
-				for _, issue := range epicIssues {
-					allowed[issue.ID] = true
-				}
-				filtered = filterByIssueIDs(filtered, allowed)
-			}
-			total := len(filtered)
-			paged := applyPagination(filtered, offset, limit)
-
-			WriteSuccess(w, map[string]interface{}{
-				"issues":   listIssuesToDTOs(ctx, paged),
-				"total":    total,
-				"limit":    limit,
-				"offset":   offset,
-				"has_more": offset+limit < total,
-			}, http.StatusOK)
+			writeNarrowedIssueList(ctx, w, issues, p, priorities)
 			return
 		}
 		// TDQ failed
@@ -209,13 +169,13 @@ func HandleListIssues(ctx HandlerContext, w http.ResponseWriter, r *http.Request
 	// Text search or no search
 	opts := db.ListIssuesOptions{
 		Status:   statuses,
-		Type:     types,
+		Type:     p.Types,
 		Priority: priorityFilter,
-		Labels:   labels,
-		EpicID:   epicID,
+		Labels:   p.Labels,
+		EpicID:   p.EpicID,
 		Search:   search,
-		SortBy:   sortCol,
-		SortDesc: sortDesc,
+		SortBy:   p.SortCol,
+		SortDesc: p.SortDesc,
 	}
 
 	// Get all matching issues (we need total count)
@@ -230,9 +190,33 @@ func HandleListIssues(ctx HandlerContext, w http.ResponseWriter, r *http.Request
 		allIssues = filterByPriorities(allIssues, priorities)
 	}
 
-	total := len(allIssues)
-	paged := applyPagination(allIssues, offset, limit)
+	writeIssueListPage(ctx, w, allIssues, p.Limit, p.Offset)
+}
 
+// writeNarrowedIssueList applies the type, priority, label and epic filters to
+// TDQ-evaluated issues, then writes the paginated list response.
+func writeNarrowedIssueList(ctx HandlerContext, w http.ResponseWriter, issues []models.Issue, p listIssuesParams, priorities []string) {
+	filtered := filterIssues(issues, p.Types, priorities)
+	filtered = filterByLabels(filtered, p.Labels)
+	if p.EpicID != "" {
+		epicIssues, err := ctx.DB.ListIssues(db.ListIssuesOptions{EpicID: p.EpicID})
+		if err != nil {
+			WriteError(w, ErrInternal, "failed to list epic issues: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		allowed := make(map[string]bool, len(epicIssues))
+		for _, issue := range epicIssues {
+			allowed[issue.ID] = true
+		}
+		filtered = filterByIssueIDs(filtered, allowed)
+	}
+	writeIssueListPage(ctx, w, filtered, p.Limit, p.Offset)
+}
+
+// writeIssueListPage writes one page of the canonical /v1/issues response.
+func writeIssueListPage(ctx HandlerContext, w http.ResponseWriter, issues []models.Issue, limit, offset int) {
+	total := len(issues)
+	paged := applyPagination(issues, offset, limit)
 	WriteSuccess(w, map[string]interface{}{
 		"issues":   listIssuesToDTOs(ctx, paged),
 		"total":    total,
@@ -257,6 +241,11 @@ func HandleGetIssue(ctx HandlerContext, w http.ResponseWriter, r *http.Request) 
 	id := r.PathValue("id")
 	if id == "" {
 		WriteError(w, ErrValidation, "issue ID is required", http.StatusBadRequest)
+		return
+	}
+	with, errs := parseGetIssueParams(r.URL.Query())
+	if len(errs) > 0 {
+		writeQueryValidation(w, errs)
 		return
 	}
 
@@ -336,10 +325,8 @@ func HandleGetIssue(ctx HandlerContext, w http.ResponseWriter, r *http.Request) 
 	// actions the endpoints would reject — e.g. close on a non-minor in_review
 	// issue, or approve under a strict review policy).
 	issueDTO.AvailableTransitions = availableTransitionsFor(ctx, issue)
-	// Opt-in full review history via ?with=reviews. Split on ',' to allow
-	// future composition (e.g. ?with=reviews,logs) while avoiding accidental
-	// matches against stray query params that contain the substring "with=".
-	if hasWithValue(r.URL.Query().Get("with"), "reviews") {
+	// Opt-in full review history via ?with=reviews.
+	if with["reviews"] {
 		if reviews, err := ctx.DB.ListIssueReviews(issue.ID); err == nil {
 			dtos := make([]IssueReviewDTO, 0, len(reviews))
 			for _, r := range reviews {
@@ -349,7 +336,7 @@ func HandleGetIssue(ctx HandlerContext, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	WriteSuccess(w, map[string]interface{}{
+	data := map[string]interface{}{
 		"issue":          issueDTO,
 		"logs":           logsToDTOsNonNil(logs),
 		"comments":       commentsToDTOsNonNil(comments),
@@ -357,7 +344,23 @@ func HandleGetIssue(ctx HandlerContext, w http.ResponseWriter, r *http.Request) 
 		"children":       childDTOs,
 		"dependencies":   dependencies,
 		"blocked_by":     blockedBy,
-	}, http.StatusOK)
+	}
+	// Opt-in full handoff history via ?with=handoffs: every handoff, newest
+	// first, in the same shape as latest_handoff.
+	if with["handoffs"] {
+		handoffs, err := ctx.DB.GetHandoffs(issue.ID)
+		if err != nil {
+			WriteError(w, ErrInternal, "failed to load handoffs: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		dtos := make([]HandoffDTO, 0, len(handoffs))
+		for i := range handoffs {
+			dtos = append(dtos, HandoffToDTO(&handoffs[i]))
+		}
+		data["handoffs"] = dtos
+	}
+
+	WriteSuccess(w, data, http.StatusOK)
 }
 
 func (s *Server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
@@ -527,14 +530,19 @@ func (s *Server) handleGetBoard(w http.ResponseWriter, r *http.Request) {
 // Helpers
 // ============================================================================
 
-// listIssuesToDTOs converts paged list issues to DTOs and attaches the
-// dependency_summary (unresolved blockers) on the list path. Adds O(1) queries.
+// listIssuesToDTOs converts paged list issues to DTOs and attaches
+// available_transitions and the dependency_summary (unresolved blockers) on the
+// list path. The summary adds O(1) queries; transitions consult review policy
+// only for in_review issues.
 func listIssuesToDTOs(ctx HandlerContext, issues []models.Issue) []IssueDTO {
 	dtos := issuesToDTOsNonNil(issues)
 	// The list view never renders description/acceptance; slim them out to keep
 	// the list payload small. The detail panel refetches the full issue.
 	for i := range dtos {
 		dtos[i] = dtos[i].slimForBoard()
+		// Same per-session transitions as the detail read, so a list row and
+		// GET /v1/issues/{id} describe one issue identically.
+		dtos[i].AvailableTransitions = availableTransitionsFor(ctx, &issues[i])
 	}
 	if len(issues) == 0 {
 		return dtos
@@ -626,74 +634,10 @@ func buildDependencySummaries(ctx HandlerContext, cardIDs []string) map[string]*
 	return out
 }
 
-// parseStatusParams converts repeated query params like ?status=open&status=closed
-// into a slice of models.Status values.
-func parseStatusParams(values []string) []models.Status {
-	var statuses []models.Status
-	for _, v := range values {
-		// Support comma-separated within a single param
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			status := models.NormalizeStatus(part)
-			if models.IsValidStatus(status) {
-				statuses = append(statuses, status)
-			}
-		}
-	}
-	return statuses
-}
-
-// parseTypeParams converts repeated query params into models.Type values.
-func parseTypeParams(values []string) []models.Type {
-	var types []models.Type
-	for _, v := range values {
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			t := models.NormalizeType(part)
-			if models.IsValidType(t) {
-				types = append(types, t)
-			}
-		}
-	}
-	return types
-}
-
-// parseStringParams converts repeated query params into trimmed string values.
-func parseStringParams(values []string) []string {
-	var result []string
-	for _, v := range values {
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part != "" {
-				result = append(result, part)
-			}
-		}
-	}
-	return result
-}
-
 // resolveSortOptions converts sort/order query params to DB options.
 func resolveSortOptions(sortBy, order string) (string, bool) {
-	// Map API sort names to DB column names
-	colMap := map[string]string{
-		"priority": "priority",
-		"created":  "created_at",
-		"updated":  "updated_at",
-		"id":       "id",
-		"title":    "title",
-		"status":   "status",
-		"type":     "type",
-		"points":   "points",
-	}
-
 	col := "priority" // default
-	if mapped, ok := colMap[sortBy]; ok {
+	if mapped, ok := listIssuesSortColumns[sortBy]; ok {
 		col = mapped
 	}
 
@@ -723,22 +667,22 @@ func tryTDQSearch(ctx HandlerContext, search, searchMode string, statuses []mode
 		return nil, err
 	}
 
-	// Filter by statuses if provided
-	if len(statuses) > 0 {
-		statusSet := make(map[models.Status]bool)
-		for _, st := range statuses {
-			statusSet[st] = true
-		}
-		var filtered []models.Issue
-		for _, issue := range issues {
-			if statusSet[issue.Status] {
-				filtered = append(filtered, issue)
-			}
-		}
-		return filtered, nil
-	}
+	return filterByStatuses(issues, statuses), nil
+}
 
-	return issues, nil
+// filterByStatuses keeps issues whose status is in statuses; an empty list
+// keeps everything.
+func filterByStatuses(issues []models.Issue, statuses []models.Status) []models.Issue {
+	if len(statuses) == 0 {
+		return issues
+	}
+	var filtered []models.Issue
+	for _, issue := range issues {
+		if slices.Contains(statuses, issue.Status) {
+			filtered = append(filtered, issue)
+		}
+	}
+	return filtered
 }
 
 // filterIssues applies type and priority filters to a slice of issues.
@@ -874,22 +818,6 @@ func boardsToDTOsNonNil(boards []models.Board) []BoardDTO {
 		return []BoardDTO{}
 	}
 	return BoardsToDTOs(boards)
-}
-
-// hasWithValue reports whether `want` appears in the comma-separated list of
-// values supplied via the ?with=... query param. Trims whitespace on each
-// split token. Used so ?with=reviews,logs can opt into multiple includes
-// without falling for substring collisions on the raw query.
-func hasWithValue(raw, want string) bool {
-	if raw == "" || want == "" {
-		return false
-	}
-	for _, v := range strings.Split(raw, ",") {
-		if strings.TrimSpace(v) == want {
-			return true
-		}
-	}
-	return false
 }
 
 // boardOpenStatuses are the statuses a board shows unless closed tasks are included.
