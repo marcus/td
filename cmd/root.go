@@ -46,10 +46,16 @@ var rootCmd = &cobra.Command{
 
 Optimized for session continuity—capturing working state so new context windows can resume where previous ones stopped.`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		if isCompletionCommand(cmd) {
+			return
+		}
 		cmdStartTime = time.Now()
 		runGatedSyncStartupHook(cmd)
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {
+		if isCompletionCommand(cmd) {
+			return
+		}
 		// Capture executed command for analytics (logged in Execute() to avoid double logging)
 		executedCmd = cmd
 		runGatedSyncMutationHook(cmd)
@@ -85,19 +91,24 @@ func Execute() {
 		}
 		return
 	}
-	automaticUpdateCheck(startUpdateCacheRefresh)
+	completionReq := isCompletionInvocation(os.Args[1:])
+	if !completionReq {
+		automaticUpdateCheck(startUpdateCacheRefresh)
+	}
 
 	if f := initLogFile(); f != nil {
 		defer func() { _ = f.Close() }()
 	}
+
+	registerCompletions()
 
 	cmdStartTime = time.Now()
 	executedCmd = nil // Reset for this execution
 
 	command, err := rootCmd.ExecuteC()
 
-	// Log analytics once (handles both success and failure)
-	if command != doctorCmd {
+	// Log analytics once (handles both success and failure), never during shell completion.
+	if command != doctorCmd && !completionReq && !isCompletionCommand(command) {
 		logAnalytics(err)
 	}
 
@@ -121,8 +132,10 @@ func Execute() {
 			os.Exit(1)
 		}
 
-		// Log agent error for analysis
-		logAgentError(args, err.Error())
+		// Log agent error for analysis (skip during shell completion)
+		if !completionReq && !isCompletionCommand(command) {
+			logAgentError(args, err.Error())
+		}
 
 		// JSON callers always get a JSON error envelope. Check the parsed
 		// persistent flag, falling back to a raw os.Args scan in case flag
