@@ -26,9 +26,17 @@ func write(t *testing.T, dir, name, body string) {
 		t.Fatal(err)
 	}
 }
+func realPath(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatalf("eval symlinks %q: %v", path, err)
+	}
+	return resolved
+}
 func gitRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := realPath(t, t.TempDir())
 	command(t, dir, "git", "init", "-b", "main")
 	command(t, dir, "git", "config", "user.name", "Test")
 	command(t, dir, "git", "config", "user.email", "test@example.com")
@@ -80,8 +88,8 @@ func TestGitIntegration(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "worktree")
 	command(t, dir, "git", "worktree", "add", "-b", "topic", wt)
 	root, err := Detect(wt).MainWorktreeRoot()
-	if err != nil || root != dir {
-		t.Fatalf("main root %q %v", root, err)
+	if err != nil || realPath(t, root) != dir {
+		t.Fatalf("main root %q (want %q) %v", root, dir, err)
 	}
 }
 func TestJJIntegration(t *testing.T) {
@@ -94,7 +102,7 @@ func TestJJIntegration(t *testing.T) {
 			name = "colocated"
 		}
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := realPath(t, t.TempDir())
 			args := []string{"git", "init"}
 			if colocated {
 				args = append(args, "--colocate")
@@ -135,8 +143,8 @@ func TestJJIntegration(t *testing.T) {
 				t.Fatalf("changes %+v %v", changes, err)
 			}
 			root, err := p.RootDir()
-			if err != nil || root != dir {
-				t.Fatalf("root %q %v", root, err)
+			if err != nil || realPath(t, root) != dir {
+				t.Fatalf("root %q (want %q) %v", root, dir, err)
 			}
 			command(t, dir, "jj", "bookmark", "create", "topic")
 			state, err = p.State()
@@ -146,8 +154,8 @@ func TestJJIntegration(t *testing.T) {
 			wt := filepath.Join(t.TempDir(), "workspace")
 			command(t, dir, "jj", "workspace", "add", wt)
 			main, err := Detect(wt).MainWorktreeRoot()
-			if err != nil || main != dir {
-				t.Fatalf("main %q %v", main, err)
+			if err != nil || realPath(t, main) != dir {
+				t.Fatalf("main %q (want %q) %v", main, dir, err)
 			}
 			t.Logf("real jj %s: state, identity, bookmark, dirty paths, history, diff stats, workspace root and cancellation passed", name)
 		})
