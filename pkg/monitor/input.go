@@ -693,6 +693,13 @@ func (m Model) panelHeight(panel Panel) int {
 	}
 	availableHeight := m.Height - footerHeight - searchBarHeight
 
+	if m.PanelZoomed {
+		if panel == m.ZoomedPanel {
+			return availableHeight
+		}
+		return 0
+	}
+
 	// Get panel height based on dynamic pane ratios
 	// IMPORTANT: Must match renderView() calculation exactly, including rounding behavior
 	panel0 := int(float64(availableHeight) * m.PaneHeights[0])
