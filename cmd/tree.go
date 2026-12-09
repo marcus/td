@@ -145,7 +145,7 @@ var commentCmd = &cobra.Command{
 		}
 
 		issueID := args[0]
-		text := args[1]
+		text := scrubAgentText(cmd, args[1])
 
 		// Verify issue exists
 		_, err = database.GetIssue(issueID)
@@ -237,7 +237,7 @@ var commentsAddCmd = &cobra.Command{
 		}
 
 		issueID := args[0]
-		text := args[1]
+		text := scrubAgentText(cmd, args[1])
 
 		// Verify issue exists
 		_, err = database.GetIssue(issueID)
@@ -268,6 +268,8 @@ func init() {
 	rootCmd.AddCommand(commentsCmd)
 
 	commentsCmd.AddCommand(commentsAddCmd)
+	addAllowSecretsFlag(commentCmd)
+	addAllowSecretsFlag(commentsAddCmd)
 
 	treeCmd.Flags().Int("depth", 0, "Max depth (0=unlimited)")
 }

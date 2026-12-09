@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/marcus/td/internal/redact"
 )
 
 const agentErrorsFile = ".todos/agent_errors.jsonl"
@@ -21,6 +23,7 @@ type AgentError struct {
 // baseDir is the project root. If the .todos directory doesn't exist,
 // the error is silently dropped (project not initialized).
 func LogAgentError(baseDir string, args []string, errMsg string, sessionID string) error {
+	baseDir = ResolveBaseDir(baseDir)
 	errPath := filepath.Join(baseDir, agentErrorsFile)
 
 	// Check if .todos directory exists - if not, project not initialized
@@ -29,9 +32,18 @@ func LogAgentError(baseDir string, args []string, errMsg string, sessionID strin
 		return nil // silently drop - project not initialized
 	}
 
+	var cleanArgs []string
+	if args != nil {
+		cleanArgs = make([]string, len(args))
+		for i, arg := range args {
+			cleanArgs[i], _ = redact.Scrub(arg)
+		}
+	}
+	errMsg, _ = redact.Scrub(errMsg)
+	sessionID, _ = redact.Scrub(sessionID)
 	entry := AgentError{
 		Timestamp: time.Now().UTC(),
-		Args:      args,
+		Args:      cleanArgs,
 		Error:     errMsg,
 		SessionID: sessionID,
 	}
@@ -40,6 +52,14 @@ func LogAgentError(baseDir string, args []string, errMsg string, sessionID strin
 	if err != nil {
 		return err
 	}
+
+	// Coordinate with command usage writes and redaction's atomic sidecar
+	// replacement so an append cannot land on the file being replaced.
+	locker := newWriteLocker(baseDir)
+	if err := locker.acquire(defaultTimeout); err != nil {
+		return err
+	}
+	defer func() { _ = locker.release() }()
 
 	f, err := os.OpenFile(errPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {

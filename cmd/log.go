@@ -143,6 +143,8 @@ Supports stdin input for multi-line messages or piped input:
 			return fmt.Errorf("no message provided")
 		}
 
+		message = scrubAgentText(cmd, message)
+
 		// Verify issue exists
 		_, err = database.GetIssue(issueID)
 		if err != nil {
@@ -206,6 +208,7 @@ Supports stdin input for multi-line messages or piped input:
 
 func init() {
 	rootCmd.AddCommand(logCmd)
+	addAllowSecretsFlag(logCmd)
 
 	logCmd.Flags().StringP("issue", "i", "", "Issue ID (default: focused issue)")
 	logCmd.Flags().StringP("type", "t", "", "Log type (progress, blocker, decision, hypothesis, tried, result, orchestration)")
