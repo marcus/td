@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"github.com/marcus/td/internal/db"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/session"
+	"github.com/spf13/pflag"
 )
 
 func TestParseDateFilter(t *testing.T) {
@@ -786,4 +789,457 @@ func TestResolveListIssueFilterIDDotUsesActiveWorkSessionEpic(t *testing.T) {
 	if got != epic.ID {
 		t.Fatalf("resolveListIssueFilterID returned %q, want epic root %q", got, epic.ID)
 	}
+}
+
+func setListTestFlag(t *testing.T, name string, values ...string) {
+	t.Helper()
+	flag := listCmd.Flags().Lookup(name)
+	if flag == nil {
+		t.Fatalf("listCmd flag %q not found", name)
+	}
+	changed := flag.Changed
+	if sv, ok := flag.Value.(pflag.SliceValue); ok {
+		orig := append([]string(nil), sv.GetSlice()...)
+		if err := sv.Replace(values); err != nil {
+			t.Fatalf("replace slice flag %q: %v", name, err)
+		}
+		flag.Changed = true
+		t.Cleanup(func() {
+			_ = sv.Replace(orig)
+			flag.Changed = changed
+		})
+		return
+	}
+	if len(values) != 1 {
+		t.Fatalf("scalar flag %q requires 1 value, got %d", name, len(values))
+	}
+	orig := flag.Value.String()
+	if err := listCmd.Flags().Set(name, values[0]); err != nil {
+		t.Fatalf("set flag %q=%q: %v", name, values[0], err)
+	}
+	t.Cleanup(func() {
+		_ = flag.Value.Set(orig)
+		flag.Changed = changed
+	})
+}
+
+func runListJSONEnvelope(t *testing.T, args ...string) listEnvelope {
+	t.Helper()
+	setListTestFlag(t, "json-envelope", "true")
+	out, stderr := runListCompleteness(t, args...)
+	if stderr != "" {
+		t.Fatalf("unexpected stderr with --json-envelope: %q", stderr)
+	}
+	var env listEnvelope
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("unmarshal list envelope: %v\nout=%q", err, out)
+	}
+	return env
+}
+
+func createListTestIssue(t *testing.T, database *db.DB, issue *models.Issue) *models.Issue {
+	t.Helper()
+	wantStatus := issue.Status
+	wantImpl := issue.ImplementerSession
+	wantRev := issue.ReviewerSession
+	if err := database.CreateIssue(issue); err != nil {
+		t.Fatalf("CreateIssue(%q) failed: %v", issue.Title, err)
+	}
+	if (wantStatus != "" && wantStatus != models.StatusOpen) || wantImpl != "" || wantRev != "" {
+		if wantStatus != "" {
+			issue.Status = wantStatus
+		}
+		issue.ImplementerSession = wantImpl
+		issue.ReviewerSession = wantRev
+		if err := database.UpdateIssue(issue); err != nil {
+			t.Fatalf("UpdateIssue(%q) failed: %v", issue.Title, err)
+		}
+	}
+	return issue
+}
+
+func issueTitles(issues []models.Issue) []string {
+	titles := make([]string, len(issues))
+	for i, issue := range issues {
+		titles[i] = issue.Title
+	}
+	return titles
+}
+
+func TestListFilterComposesWithCLIFlags(t *testing.T) {
+	setupFixture := func(t *testing.T) (*db.DB, string, map[string]*models.Issue) {
+		t.Helper()
+		database, sessID := setupReadJSONTest(t)
+
+		tomorrow := time.Now().Add(48 * time.Hour).Format("2006-01-02")
+		yesterday := time.Now().Add(-48 * time.Hour).Format("2006-01-02")
+
+		epic := createListTestIssue(t, database, &models.Issue{
+			Title:    "Epic Root",
+			Type:     models.TypeEpic,
+			Status:   models.StatusOpen,
+			Priority: models.PriorityP1,
+			Labels:   []string{"backend"},
+		})
+		openBug := createListTestIssue(t, database, &models.Issue{
+			Title:    "Open P1 Bug",
+			Type:     models.TypeBug,
+			Status:   models.StatusOpen,
+			Priority: models.PriorityP1,
+			Labels:   []string{"backend", "urgent"},
+			Points:   5,
+			ParentID: epic.ID,
+		})
+		openTask := createListTestIssue(t, database, &models.Issue{
+			Title:    "Open P2 Task",
+			Type:     models.TypeTask,
+			Status:   models.StatusOpen,
+			Priority: models.PriorityP2,
+			Labels:   []string{"frontend"},
+			Points:   2,
+		})
+		inProgressMine := createListTestIssue(t, database, &models.Issue{
+			Title:              "In Progress Mine",
+			Type:               models.TypeFeature,
+			Status:             models.StatusInProgress,
+			Priority:           models.PriorityP1,
+			Labels:             []string{"backend"},
+			ImplementerSession: sessID,
+			ParentID:           openBug.ID,
+		})
+		inReviewOther := createListTestIssue(t, database, &models.Issue{
+			Title:              "In Review Bug",
+			Type:               models.TypeBug,
+			Status:             models.StatusInReview,
+			Priority:           models.PriorityP0,
+			ImplementerSession: "ses_other",
+		})
+		inReviewApproved := createListTestIssue(t, database, &models.Issue{
+			Title:              "In Review Approved Task",
+			Type:               models.TypeTask,
+			Status:             models.StatusInReview,
+			Priority:           models.PriorityP1,
+			ImplementerSession: "ses_other",
+		})
+		if _, err := database.CreateIssueReview(db.NewReview{
+			IssueID:         inReviewApproved.ID,
+			ReviewerSession: "ses_reviewer",
+			Decision:        "approved",
+		}); err != nil {
+			t.Fatalf("CreateIssueReview failed: %v", err)
+		}
+		closedBug := createListTestIssue(t, database, &models.Issue{
+			Title:           "Closed Bug",
+			Type:            models.TypeBug,
+			Status:          models.StatusClosed,
+			Priority:        models.PriorityP1,
+			ReviewerSession: "ses_rev_x",
+		})
+		deferredTask := createListTestIssue(t, database, &models.Issue{
+			Title:      "Deferred Task",
+			Type:       models.TypeTask,
+			Status:     models.StatusOpen,
+			Priority:   models.PriorityP3,
+			DeferUntil: &tomorrow,
+		})
+		overdueTask := createListTestIssue(t, database, &models.Issue{
+			Title:    "Overdue Task",
+			Type:     models.TypeTask,
+			Status:   models.StatusOpen,
+			Priority: models.PriorityP0,
+			DueDate:  &yesterday,
+		})
+
+		return database, sessID, map[string]*models.Issue{
+			"epic":             epic,
+			"openBug":          openBug,
+			"openTask":         openTask,
+			"inProgressMine":   inProgressMine,
+			"inReviewOther":    inReviewOther,
+			"inReviewApproved": inReviewApproved,
+			"closedBug":        closedBug,
+			"deferredTask":     deferredTask,
+			"overdueTask":      overdueTask,
+		}
+	}
+
+	t.Run("open flag with --filter excludes epics and non-open issues", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "open", "true")
+		setListTestFlag(t, "filter", "type!=epic")
+		env := runListJSONEnvelope(t)
+		got := issueTitles(env.Issues)
+		want := []string{"Overdue Task", "Open P1 Bug", "Open P2 Task", "Deferred Task"}
+		if len(got) != len(want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		for _, issue := range env.Issues {
+			if issue.Status != models.StatusOpen || issue.Type == models.TypeEpic {
+				t.Fatalf("unexpected issue in --open --filter='type!=epic': %+v", issue)
+			}
+		}
+	})
+
+	t.Run("status flag with --filter", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "status", "in_progress,closed")
+		setListTestFlag(t, "filter", "priority=P1")
+		env := runListJSONEnvelope(t)
+		got := issueTitles(env.Issues)
+		if len(got) != 2 {
+			t.Fatalf("got %v, want 2 issues (In Progress Mine, Closed Bug)", got)
+		}
+		for _, issue := range env.Issues {
+			if issue.Status != models.StatusInProgress && issue.Status != models.StatusClosed {
+				t.Fatalf("unexpected status: %s", issue.Status)
+			}
+			if issue.Priority != models.PriorityP1 {
+				t.Fatalf("unexpected priority: %s", issue.Priority)
+			}
+		}
+	})
+
+	t.Run("type and priority and labels with --filter", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "type", "bug")
+		setListTestFlag(t, "priority", "P1")
+		setListTestFlag(t, "labels", "backend")
+		setListTestFlag(t, "filter", "status!=closed")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "Open P1 Bug" {
+			t.Fatalf("got %v, want [Open P1 Bug]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("type flag with --filter matching closed preserves closed", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "type", "bug")
+		setListTestFlag(t, "filter", "status=closed")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "Closed Bug" {
+			t.Fatalf("got %v, want [Closed Bug]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("mine flag with --filter", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "mine", "true")
+		setListTestFlag(t, "filter", "type!=bug")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "In Progress Mine" {
+			t.Fatalf("got %v, want [In Progress Mine]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("reviewable and include-approved with --filter", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "reviewable", "true")
+		setListTestFlag(t, "filter", "type!=epic")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "In Review Bug" {
+			t.Fatalf("reviewable without include-approved: got %v, want [In Review Bug]", issueTitles(env.Issues))
+		}
+
+		setListTestFlag(t, "include-approved", "true")
+		env = runListJSONEnvelope(t)
+		if env.Total != 2 || len(env.Issues) != 2 {
+			t.Fatalf("reviewable with include-approved: got %v, want 2 issues", issueTitles(env.Issues))
+		}
+
+		setListTestFlag(t, "filter", "type=task")
+		env = runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "In Review Approved Task" {
+			t.Fatalf("reviewable + include-approved + type=task: got %v, want [In Review Approved Task]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("epic flag with --filter includes nested descendants", func(t *testing.T) {
+		_, _, issues := setupFixture(t)
+		setListTestFlag(t, "epic", issues["epic"].ID)
+		setListTestFlag(t, "filter", "type=feature")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "In Progress Mine" {
+			t.Fatalf("got %v, want [In Progress Mine]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("parent flag with --filter matches direct children only", func(t *testing.T) {
+		_, _, issues := setupFixture(t)
+		setListTestFlag(t, "parent", issues["epic"].ID)
+		setListTestFlag(t, "filter", "priority=P1")
+		env := runListJSONEnvelope(t)
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "Open P1 Bug" {
+			t.Fatalf("got %v, want [Open P1 Bug]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("id points search reviewer deferred overdue flags with --filter", func(t *testing.T) {
+		_, _, issues := setupFixture(t)
+
+		t.Run("id", func(t *testing.T) {
+			setListTestFlag(t, "id", issues["openBug"].ID, issues["openTask"].ID)
+			setListTestFlag(t, "filter", "type=task")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].ID != issues["openTask"].ID {
+				t.Fatalf("got %v, want [%s]", issueTitles(env.Issues), issues["openTask"].Title)
+			}
+		})
+
+		t.Run("points", func(t *testing.T) {
+			setListTestFlag(t, "points", ">=4")
+			setListTestFlag(t, "filter", "status=open")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].Title != "Open P1 Bug" {
+				t.Fatalf("got %v, want [Open P1 Bug]", issueTitles(env.Issues))
+			}
+		})
+
+		t.Run("search", func(t *testing.T) {
+			setListTestFlag(t, "search", "Bug")
+			setListTestFlag(t, "filter", "status=in_review")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].Title != "In Review Bug" {
+				t.Fatalf("got %v, want [In Review Bug]", issueTitles(env.Issues))
+			}
+		})
+
+		t.Run("reviewer", func(t *testing.T) {
+			setListTestFlag(t, "reviewer", "ses_rev_x")
+			setListTestFlag(t, "filter", "type=bug")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].Title != "Closed Bug" {
+				t.Fatalf("got %v, want [Closed Bug]", issueTitles(env.Issues))
+			}
+		})
+
+		t.Run("deferred", func(t *testing.T) {
+			setListTestFlag(t, "deferred", "true")
+			setListTestFlag(t, "filter", "type=task")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].Title != "Deferred Task" {
+				t.Fatalf("got %v, want [Deferred Task]", issueTitles(env.Issues))
+			}
+		})
+
+		t.Run("overdue", func(t *testing.T) {
+			setListTestFlag(t, "overdue", "true")
+			setListTestFlag(t, "filter", "priority=P0")
+			env := runListJSONEnvelope(t)
+			if env.Total != 1 || env.Issues[0].Title != "Overdue Task" {
+				t.Fatalf("got %v, want [Overdue Task]", issueTitles(env.Issues))
+			}
+		})
+	})
+
+	t.Run("positional TDQ query composes with CLI flags", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "open", "true")
+		setListTestFlag(t, "labels", "backend")
+		env := runListJSONEnvelope(t, "type!=epic")
+		if env.Total != 1 || len(env.Issues) != 1 || env.Issues[0].Title != "Open P1 Bug" {
+			t.Fatalf("got %v, want [Open P1 Bug]", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("plain --filter without extra flags preserves existing semantics", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "filter", "type=bug")
+		env := runListJSONEnvelope(t)
+		// Plain TDQ includes closed issues (Open P1 Bug, In Review Bug, Closed Bug).
+		if env.Total != 3 || len(env.Issues) != 3 {
+			t.Fatalf("plain --filter='type=bug' got %v, want 3 bugs including closed", issueTitles(env.Issues))
+		}
+		foundClosed := false
+		for _, issue := range env.Issues {
+			if issue.Status == models.StatusClosed {
+				foundClosed = true
+			}
+		}
+		if !foundClosed {
+			t.Fatalf("plain --filter should keep closed issues, got %v", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("all flag with --filter keeps closed and deferred issues", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "all", "true")
+		setListTestFlag(t, "filter", "type!=epic")
+		env := runListJSONEnvelope(t)
+		// All 8 non-epic issues including Closed Bug and Deferred Task.
+		if env.Total != 8 || len(env.Issues) != 8 {
+			t.Fatalf("--all --filter='type!=epic' got %d (%v), want 8", env.Total, issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("TDQ sort clause order is preserved when composed with CLI flags", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "open", "true")
+		setListTestFlag(t, "filter", "type!=epic sort:-priority")
+		env := runListJSONEnvelope(t)
+		if len(env.Issues) != 4 {
+			t.Fatalf("got %v, want 4 open non-epic issues", issueTitles(env.Issues))
+		}
+		// Descending priority: P3 (Deferred Task) before P0 (Overdue Task).
+		if env.Issues[0].Priority != models.PriorityP3 || env.Issues[len(env.Issues)-1].Priority != models.PriorityP0 {
+			t.Fatalf("expected descending priority order P3..P0, got %v", issueTitles(env.Issues))
+		}
+	})
+
+	t.Run("limit and json-envelope metadata computed after composition", func(t *testing.T) {
+		database, _ := setupReadJSONTest(t)
+		for i := 0; i < 6; i++ {
+			createListTestIssue(t, database, &models.Issue{
+				Title:    fmt.Sprintf("Bug %02d", i),
+				Type:     models.TypeBug,
+				Status:   models.StatusOpen,
+				Priority: models.PriorityP1,
+			})
+		}
+		for i := 0; i < 4; i++ {
+			createListTestIssue(t, database, &models.Issue{
+				Title:    fmt.Sprintf("Closed Bug %02d", i),
+				Type:     models.TypeBug,
+				Status:   models.StatusClosed,
+				Priority: models.PriorityP1,
+			})
+		}
+		createListTestIssue(t, database, &models.Issue{
+			Title:    "Open Epic",
+			Type:     models.TypeEpic,
+			Status:   models.StatusOpen,
+			Priority: models.PriorityP0,
+		})
+
+		setListTestFlag(t, "open", "true")
+		setListTestFlag(t, "filter", "type!=epic")
+		setListTestFlag(t, "sort", "title")
+		setListTestFlag(t, "limit", "2")
+		env := runListJSONEnvelope(t)
+		if env.Total != 6 || env.Shown != 2 || env.Limit != 2 || !env.Truncated || !env.TotalExact || env.ScanLimited {
+			t.Fatalf("unexpected envelope metadata: %+v", env)
+		}
+		if env.Issues[0].Title != "Bug 00" || env.Issues[1].Title != "Bug 01" {
+			t.Fatalf("unexpected issues: %v", issueTitles(env.Issues))
+		}
+
+		// Legacy JSON emits stderr truncation notice with post-composition total.
+		setListTestFlag(t, "json-envelope", "false")
+		setJSONFlag(t, true)
+		out, stderr := runListCompleteness(t)
+		if got := decodeIssueArray(t, out); len(got) != 2 {
+			t.Fatalf("legacy json got %d issues, want 2", len(got))
+		}
+		if !strings.Contains(stderr, "2 of 6 issues shown") {
+			t.Fatalf("expected post-composition truncation notice, got %q", stderr)
+		}
+	})
+
+	t.Run("invalid CLI flag still errors when --filter is set", func(t *testing.T) {
+		setupFixture(t)
+		setListTestFlag(t, "status", "not_a_status")
+		setListTestFlag(t, "filter", "type!=epic")
+		if err := listCmd.RunE(listCmd, nil); err == nil {
+			t.Fatal("expected error for invalid --status with --filter")
+		}
+	})
 }
