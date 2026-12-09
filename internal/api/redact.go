@@ -203,6 +203,15 @@ func RedactServerHistory(dataDir string, opts HistoryRedactOptions) (HistoryReda
 		return report, fmt.Errorf("lock history for redaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Resolve again under the immediate writer lock: a normal sync push may
+	// have added a revision between the preview and acquiring this transaction.
+	if err := tx.QueryRow(`SELECT count(*), min(server_seq), max(server_seq) FROM `+schema+`.events WHERE `+where, args...).Scan(&report.Events, &first, &last); err != nil {
+		return report, fmt.Errorf("resolve locked history: %w", err)
+	}
+	if report.Events == 0 {
+		return report, errors.New("no matching history entry")
+	}
+	report.FirstSeq, report.LastSeq = first.Int64, last.Int64
 	if err := rewriteHistory(tx, schema, where, args, req); err != nil {
 		return report, err
 	}

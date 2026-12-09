@@ -243,13 +243,15 @@ func TestRedactCompactBusyIsActionable(t *testing.T) {
 	if err := tx.QueryRow(`SELECT count(*) FROM issues`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	// Compact honors busy_timeout; test the blocked result directly with a short
-	// timeout on an equivalent VACUUM, without imposing a 30-second test delay.
-	if _, err := database.conn.Exec(`PRAGMA busy_timeout=1`); err != nil {
-		t.Fatal(err)
+	// Exercise the real cleanup timeout and its resume hint while a live
+	// reader holds the file. No external process or reader is terminated.
+	started := time.Now()
+	err = redact.Compact(database.conn)
+	if err == nil || !strings.Contains(err.Error(), "redaction committed; VACUUM failed; retry cleanup") {
+		t.Fatalf("missing committed-state cleanup hint: %v", err)
 	}
-	if _, err := database.conn.Exec(`VACUUM`); err == nil {
-		t.Fatal("expected reader to block VACUUM")
+	if time.Since(started) < 25*time.Second {
+		t.Fatal("cleanup ignored 30-second busy timeout")
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
@@ -324,7 +326,7 @@ func TestRedactSidecarRetryKeepsSourceAndMetadata(t *testing.T) {
 	if err := json.Unmarshal(data, &value); err != nil {
 		t.Fatal(err)
 	}
-	if value.Command != "handoff" || value.Session != "ses_a" || value.Flags["other"] != "bar" || value.Flags["done"] != "[redacted "+time.Now().UTC().Format("2006-01-02")+": rotation]" {
+	if value.Command != "handoff" || value.Session != "ses_a" || value.Flags["other"] != "bar" || value.Flags["done"] != req.Marker {
 		t.Fatal("short-text redaction damaged diagnostic metadata")
 	}
 }

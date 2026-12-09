@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/marcus/td/internal/models"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/redact"
 )
 
@@ -271,7 +271,7 @@ func sweepRedactionFiles(base string, originals []string, marker string) error {
 					for _, needle := range needles {
 						x = strings.ReplaceAll(x, needle, marker)
 					}
-					x, _ = redact.Scrub(x)
+					x, _ = redact.ScrubText(x)
 					return x
 				case []any:
 					for i := range x {

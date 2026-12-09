@@ -1,6 +1,6 @@
 # Plan: supported redaction for td (client + sync server)
 
-Status: implemented on feat/v072-redaction (verification in progress)
+Status: implemented on feat/v072-redaction
 Related: `td-ce7864` (this plan supersedes and expands it), `td-a11682` (ingress scrubbing — the
 prevention half, tracked separately)
 Motivating incident: `td-1983cb` (sidecar), 2026-08-09
@@ -262,3 +262,7 @@ precedes commit so a failed cleanup keeps the original retry source available.
 
 Recovery and operational limitations are in
 [the runbook](../../guides/redacting-secrets.md).
+
+Independent review: reviewer-redaction (ses_e1b495) verified the ingress,
+convergence, JSONB, diagnostics, retry, and lock regressions with no blockers.
+Required package checks and `go vet ./...` are the delivery gate for this branch.

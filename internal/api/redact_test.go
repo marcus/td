@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	tddb "github.com/marcus/td/internal/db"
+	"github.com/marcus/td/internal/redact"
 	tdsync "github.com/marcus/td/internal/sync"
 )
 
@@ -206,5 +208,69 @@ func TestHistoryPurgeWaitsForSnapshotPublication(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("purge did not resume after snapshot publication")
+	}
+}
+
+func TestRedactionSyncPushPullAndHistoryPurge(t *testing.T) {
+	h := newTestHarness(t)
+	state := h.Build().WithUser("redact-sync@test.local").WithProject("redact-sync", "redact-sync@test.local").Done()
+	projectID := state.ProjectID("redact-sync")
+	token := state.UserToken("redact-sync@test.local")
+	issue := makeIssueEvent(t, 1, "td-abcdef", "redact sync", "open")
+	payload, _ := json.Marshal(map[string]any{"new_data": map[string]any{"id": "lg-01234567", "issue_id": "td-abcdef", "session_id": "ses_test", "message": historySecret, "type": "progress", "timestamp": "2026-12-01T00:00:00Z"}})
+	entry := EventInput{ClientActionID: 2, ActionType: "create", EntityType: "logs", EntityID: "lg-01234567", Payload: payload, ClientTimestamp: "2026-12-01T00:00:00Z"}
+	pushed := pushIssues(t, h, token, projectID, "device-A", "ses_test", []EventInput{issue, entry})
+	if pushed.Accepted != 2 {
+		t.Fatal("initial sync not accepted")
+	}
+	req := redact.Request{EntityType: "logs", EntityID: entry.EntityID, Fields: []string{"message"}, Marker: "[redacted 2026-12-01: rotated]", Reason: "rotated"}
+	payload, _ = json.Marshal(map[string]any{"new_data": req})
+	correction := EventInput{ClientActionID: 3, ActionType: "redact", EntityType: "logs", EntityID: entry.EntityID, Payload: payload, ClientTimestamp: "2026-12-01T00:00:01Z"}
+	pushed = pushIssues(t, h, token, projectID, "device-A", "ses_test", []EventInput{correction})
+	if pushed.Accepted != 1 {
+		t.Fatal("redact sync not accepted")
+	}
+	live, err := h.Server.projectLivePool.Acquire(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var message string
+	err = live.Conn().QueryRow(`SELECT message FROM logs WHERE id=?`, entry.EntityID).Scan(&message)
+	h.Server.projectLivePool.Release(projectID)
+	if err != nil || message != req.Marker {
+		t.Fatal("API did not materialize redact action")
+	}
+	// Host purge removes the old payload; the normal pull path must continue
+	// decoding JSONB and expose the original sequence positions to peers.
+	eventsDB, err := h.Server.dbPool.Get(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eventsDB.Exec(`UPDATE events SET payload=jsonb(payload)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RedactServerHistory(h.Server.config.ProjectDataDir, HistoryRedactOptions{ProjectID: projectID, EntityID: entry.EntityID, Reason: "rotated", Actor: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	response := h.Do("GET", "/v1/projects/"+projectID+"/sync/pull?after=0&device_id=device-B", token, nil)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != 200 {
+		t.Fatal("pull after JSONB purge failed")
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), historySecret) {
+		t.Fatal("pull re-exposed purged history")
+	}
+	var result struct {
+		Events []EventInput `json:"events"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Events) != 3 || result.Events[2].ActionType != "redact" {
+		t.Fatal("purge changed event stream structure")
 	}
 }
