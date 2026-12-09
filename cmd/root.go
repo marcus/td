@@ -293,23 +293,12 @@ func handleWorkflowHint(cmd string) bool {
 	return false
 }
 
-// nameWithAliases returns "name, alias1, alias2" if aliases exist, else just "name"
-func nameWithAliases(cmd *cobra.Command) string {
-	if len(cmd.Aliases) > 0 {
-		return cmd.Name() + ", " + strings.Join(cmd.Aliases, ", ")
-	}
-	return cmd.Name()
-}
-
 func init() {
 	cobra.OnInitialize(initBaseDir)
 	rootCmd.PersistentFlags().StringVarP(&workDirFlag, "work-dir", "w", "", "project directory (resolves .td-root and git worktrees from this path)")
 	rootCmd.PersistentFlags().Bool("json", false, "Output result as JSON")
 
-	// Add custom template function for showing aliases
-	cobra.AddTemplateFunc("nameWithAliases", nameWithAliases)
-
-	// Custom usage template that shows aliases inline
+	// Lists highlight canonical verbs; command-specific help retains aliases.
 	usageTemplate := `Usage:{{if .Runnable}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
   {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
@@ -321,13 +310,13 @@ Examples:
 {{.Example}}{{end}}{{if .HasAvailableSubCommands}}{{$cmds := .Commands}}{{if eq (len .Groups) 0}}
 
 Available Commands:{{range $cmds}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
-  {{rpad (nameWithAliases .) (add .NamePadding 8)}} {{.Short}}{{end}}{{end}}{{else}}{{range $group := .Groups}}
+  {{rpad .Name .NamePadding}} {{.Short}}{{end}}{{end}}{{else}}{{range $group := .Groups}}
 
 {{.Title}}{{range $cmds}}{{if (and (eq .GroupID $group.ID) (or .IsAvailableCommand (eq .Name "help")))}}
-  {{rpad (nameWithAliases .) (add .NamePadding 8)}} {{.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
+  {{rpad .Name .NamePadding}} {{.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
 
 Additional Commands:{{range $cmds}}{{if (and (eq .GroupID "") (or .IsAvailableCommand (eq .Name "help")))}}
-  {{rpad (nameWithAliases .) (add .NamePadding 8)}} {{.Short}}{{end}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+  {{rpad .Name .NamePadding}} {{.Short}}{{end}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
 
 Flags:
 {{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
@@ -340,9 +329,6 @@ Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
 
 Use "{{.CommandPath}} [command] --help" for more information about a command.{{end}}
 `
-
-	// Need to add the 'add' function for padding calculation
-	cobra.AddTemplateFunc("add", func(a, b int) int { return a + b })
 
 	rootCmd.SetUsageTemplate(usageTemplate)
 
