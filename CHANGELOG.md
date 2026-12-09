@@ -2,6 +2,18 @@
 
 All notable changes to td are documented in this file.
 
+## [v0.71.0] - 2026-12-09
+
+### CLI
+
+- **Dynamic shell tab auto-completion across commands, flags, boards, and config (#48).** Cobra's built-in `td completion [bash|zsh|fish|powershell]` now provides status-aware issue ID completions with titles (`start` suggests open issues, `handoff`/`unstart` suggest in-progress issues, `approve`/`reject` suggest in-review issues, `reopen` suggests closed issues, and read commands sort active issues first), position-aware multi-arg completions (`link`, `unlink`, `dep`), flag completions (`--status`, `--type`, `--priority`, `--labels`, `--epic`, `--parent`, `--sort`, `--format`), board names, and config/feature keys. Completion runs open `.todos/issues.db` strictly read-only when present, never create `.todos/`, and skip update checks, analytics, and auto-sync hooks.
+- **`td list --filter` composes with explicit CLI filter flags (#57).** Combining `--filter` (or a positional TDQ query) with flags such as `--open`, `--status`, `--type`, `--priority`, `--labels`, `--mine`, `--reviewable`, `--epic`, `--parent`, or date/deferral flags now intersects the TDQ results with those flags instead of ignoring them, while preserving TDQ `sort:` order, plain `--filter` behavior, and post-composition `--limit` / `--json-envelope` counts.
+
+### Monitor & VCS
+
+- **Read-only git queries no longer grab `.git/index.lock` (#28).** `internal/vcs` now runs git with `GIT_OPTIONAL_LOCKS=0`, preventing `td` commands from blocking concurrent git operations in other terminals.
+- **`td monitor` skips idle tick refreshes when nothing changed (#28).** Periodic ticks now check a lightweight SQLite change token (`PRAGMA data_version`, `total_changes()`, and file stat) plus `.todos/config.json` and view state before running full DB queries and re-renders, while still refreshing immediately on external or same-connection writes, config changes, explicit refreshes (`r`), sync updates, and a 30-second fallback timer for relative timestamps.
+
 ## [v0.70.0] - 2026-12-09
 
 ### Multi-Agent Orchestration
