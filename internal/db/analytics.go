@@ -73,14 +73,14 @@ func LogCommandUsage(baseDir string, event CommandUsageEvent) error {
 	// Diagnostics are always scrubbed, even when the primary command allows
 	// intentional fixtures. Flags such as --done otherwise retain a second
 	// copy of the submitted text in command_usage.jsonl.
-	event.Command, _ = redact.Scrub(event.Command)
-	event.Subcommand, _ = redact.Scrub(event.Subcommand)
-	event.SessionID, _ = redact.Scrub(event.SessionID)
-	event.Error, _ = redact.Scrub(event.Error)
+	event.Command, _ = redact.ScrubText(event.Command)
+	event.Subcommand, _ = redact.ScrubText(event.Subcommand)
+	event.SessionID, _ = redact.ScrubText(event.SessionID)
+	event.Error, _ = redact.ScrubText(event.Error)
 	if event.Flags != nil {
 		flags := make(map[string]string, len(event.Flags))
 		for name, value := range event.Flags {
-			flags[name], _ = redact.Scrub(value)
+			flags[name], _ = redact.ScrubText(value)
 		}
 		event.Flags = flags
 	}

@@ -34,6 +34,8 @@ var (
 	privateKeyHeader = regexp.MustCompile(`-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----`)
 	bearerPattern    = regexp.MustCompile(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]{8,}={0,2})`)
 	assignment       = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*[=:][ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s"'` + "`" + `,;(){}<>\[\]]+))`)
+	declaration      = regexp.MustCompile(`(?:^|[;\n{}])[ \t]*(?:const|let|var)[ \t]+$`)
+	identifier       = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$`)
 	secretName       = regexp.MustCompile(`(?i)(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH|AUTHORIZATION|SESSION|COOKIE|PRIVATE|SIGNING|SALT|DSN)(?:_|$)`)
 )
 
@@ -86,6 +88,16 @@ func Find(text string) []Finding {
 			continue
 		}
 		value := text[start:end]
+		unquoted := m[4] < 0 && m[6] < 0
+		separator := text[m[3]:start]
+		// An identifier expression in source code is not a dumped value.
+		// Credential-shaped tokens are still caught by the independent
+		// token matchers above, even when used in a declaration.
+		if strings.Contains(separator, ":=") || unquoted &&
+			(declaration.MatchString(text[:m[0]]) || name != strings.ToUpper(name) &&
+				identifier.MatchString(value) && strings.ContainsAny(value, "._ABCDEFGHIJKLMNOPQRSTUVWXYZ")) {
+			continue
+		}
 		// A lowercase label followed by a word is usually prose. Uppercase
 		// environment names, quoted values, and opaque token shapes remain
 		// credential signals (for example PASSWORD: ... or token: abc123...).
@@ -124,10 +136,25 @@ func Find(text string) []Finding {
 }
 
 func credentialValue(name, value string) bool {
-	// td session identifiers are metadata, not session credentials.
-	return len(value) >= 6 && !placeholder(value) &&
-		!(strings.EqualFold(name, "SESSION_ID") && strings.HasPrefix(value, "ses_")) &&
+	return len(value) >= 6 && !placeholder(value) && !tdMetadataID(name, value) &&
 		!strings.Contains(value, ".Getenv") && !strings.HasPrefix(value, "process.env.")
+}
+
+// Exempt only documented td snapshot fields with their corresponding ID
+// prefixes. A TOKEN or COOKIE value starting with ses_ remains a credential.
+func tdMetadataID(name, value string) bool {
+	// Diagnostic JSON uses the exact lowercase key "session".
+	if name == "session" && strings.HasPrefix(value, "ses_") {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case "session_id", "previous_session_id", "creator_session", "implementer_session", "reviewer_session",
+		"review_requested_by_session", "closed_by_session", "requested_by_session":
+		return strings.HasPrefix(value, "ses_")
+	case "work_session_id", "active_work_session", "active_work_session_id":
+		return strings.HasPrefix(value, "ws-")
+	}
+	return false
 }
 
 func opaqueBearer(s string) bool {
@@ -148,8 +175,12 @@ func placeholder(s string) bool {
 // Scrub replaces matches with typed markers while preserving surrounding text.
 func Scrub(text string) (string, []Finding) {
 	findings := Find(text)
+	return replaceFindings(text, findings), findings
+}
+
+func replaceFindings(text string, findings []Finding) string {
 	if len(findings) == 0 {
-		return text, findings
+		return text
 	}
 	var out strings.Builder
 	last := 0
@@ -159,7 +190,7 @@ func Scrub(text string) (string, []Finding) {
 		last = f.End
 	}
 	out.WriteString(text[last:])
-	return out.String(), findings
+	return out.String()
 }
 
 // SelfTest verifies the store-free matcher against a synthetic positive control.
@@ -179,51 +210,90 @@ func SelfTest() error {
 // its decoded string. Handoff columns sometimes contain JSON-array strings,
 // which are decoded as well. Invalid JSON is ordinary text and uses Find.
 func FindJSON(raw string) []Finding {
-	var root any
-	if json.Unmarshal([]byte(raw), &root) != nil {
+	root, ok := decodeJSON(raw)
+	if !ok {
 		return Find(raw)
 	}
+	_, findings := scrubJSONValue(root, "$", "")
+	return findings
+}
+
+// ScrubText understands JSON environment dumps as well as ordinary text. JSON
+// is only serialized when a value changes; otherwise every input byte is kept.
+func ScrubText(text string) (string, []Finding) {
+	root, ok := decodeJSON(text)
+	if !ok {
+		return Scrub(text)
+	}
+	clean, findings := scrubJSONValue(root, "$", "")
+	if len(findings) == 0 {
+		return text, findings
+	}
+	encoded, _ := json.Marshal(clean) // Values originate from valid JSON.
+	return string(encoded), findings
+}
+
+func decodeJSON(raw string) (any, bool) {
+	if !json.Valid([]byte(raw)) {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber() // Preserve large numeric identifiers when rewriting JSON.
+	var value any
+	err := decoder.Decode(&value)
+	return value, err == nil
+}
+
+// scrubJSONValue shares the decoded-leaf interpretation between scanning and
+// scrubbing, including handoff arrays stored as JSON-encoded strings.
+func scrubJSONValue(value any, path, name string) (any, []Finding) {
 	var matches []Finding
-	var walk func(any, string, string)
-	walk = func(value any, path, name string) {
-		switch value := value.(type) {
-		case map[string]any:
-			keys := make([]string, 0, len(value))
-			for key := range value {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
-				safeKey, _ := Scrub(key)
-				quoted, _ := json.Marshal(safeKey)
-				walk(value[key], path+"["+string(quoted)+"]", key)
-			}
-		case []any:
-			for i, item := range value {
-				walk(item, fmt.Sprintf("%s[%d]", path, i), "")
-			}
-		case string:
-			trimmed := strings.TrimSpace(value)
-			if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{") {
-				var nested any
-				if json.Unmarshal([]byte(value), &nested) == nil {
-					walk(nested, path, "")
-					return
+	switch value := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(value))
+		for key := range value {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			safeKey, _ := Scrub(key)
+			quoted, _ := json.Marshal(safeKey)
+			clean, findings := scrubJSONValue(value[key], path+"["+string(quoted)+"]", key)
+			value[key] = clean
+			matches = append(matches, findings...)
+		}
+		return value, matches
+	case []any:
+		for i, item := range value {
+			clean, findings := scrubJSONValue(item, fmt.Sprintf("%s[%d]", path, i), "")
+			value[i] = clean
+			matches = append(matches, findings...)
+		}
+		return value, matches
+	case string:
+		// Credential maps carry the name outside the value. Scrub the whole
+		// value, even when it happens to contain a JSON-shaped secret.
+		if secretName.MatchString(name) && credentialValue(name, value) {
+			findings := []Finding{{Kind: "env", End: len(value), Length: len(value), Name: name, Path: path}}
+			return replaceFindings(value, findings), findings
+		}
+		trimmed := strings.TrimSpace(value)
+		if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{") {
+			if nested, ok := decodeJSON(value); ok {
+				clean, findings := scrubJSONValue(nested, path, "")
+				if len(findings) == 0 {
+					return value, nil
 				}
-			}
-			findings := Find(value)
-			// Also recognize environment maps such as {"API_KEY":"..."}.
-			// Keep reported offsets relative to the value, without serializing
-			// its contents back into the finding metadata.
-			if secretName.MatchString(name) && credentialValue(name, value) {
-				findings = []Finding{{Kind: "env", End: len(value), Length: len(value), Name: name}}
-			}
-			for _, f := range findings {
-				f.Path = path
-				matches = append(matches, f)
+				encoded, _ := json.Marshal(clean)
+				return string(encoded), findings
 			}
 		}
+		findings := Find(value)
+		for i := range findings {
+			findings[i].Path = path
+		}
+		return replaceFindings(value, findings), findings
+	default:
+		return value, nil
 	}
-	walk(root, "$", "")
-	return matches
 }

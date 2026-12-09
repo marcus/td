@@ -13,11 +13,11 @@ func TestDiagnosticFilesScrubSecrets(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".todos"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	flags := map[string]string{"done": secret, "remaining": "normal work", "allow-secrets": "true"}
+	flags := map[string]string{"done": secret, "remaining": "normal work", "allow-secrets": "true", "decision": `{ "PASSWORD": "hunter22" }`}
 	if err := LogCommandUsage(dir, CommandUsageEvent{Command: "handoff", Flags: flags, Error: "failure " + secret}); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"log", "td-123456", "API_KEY=" + secret, "--allow-secrets"}
+	args := []string{"log", "td-123456", "API_KEY=" + secret, "--allow-secrets", `["PASSWORD=\"hunter22\""]`}
 	if err := LogAgentError(dir, args, "failure "+secret, "ses_123456"); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestDiagnosticFilesScrubSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), secret) || !strings.Contains(string(data), "[REDACTED:") {
+		if strings.Contains(string(data), secret) || strings.Contains(string(data), "hunter22") || !strings.Contains(string(data), "[REDACTED:") {
 			t.Fatalf("diagnostic file %s was not scrubbed", file)
 		}
 	}

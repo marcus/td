@@ -232,3 +232,70 @@ func TestWorkSessionTextIngressAndHandoffFile(t *testing.T) {
 		t.Fatal("work session handoff did not scrub file input")
 	}
 }
+
+func TestAgentTextIngressScrubsJSONEnvironmentDump(t *testing.T) {
+	for _, command := range []*cobra.Command{logCmd, handoffCmd, commentCmd, commentsAddCmd} {
+		t.Run(command.Name(), func(t *testing.T) {
+			dir := t.TempDir()
+			setTestBaseDir(t, dir)
+			t.Setenv("TD_SESSION_ID", "ingress-json-environment-agent")
+			database, err := db.Initialize(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = database.Close() }()
+			issue := &models.Issue{Title: "JSON environment ingress"}
+			if err := database.CreateIssue(issue); err != nil {
+				t.Fatal(err)
+			}
+			setJSONFlag(t, true)
+			var runErr error
+			stdout, stderr := captureStdoutStderr(t, func() {
+				runErr = command.RunE(command, []string{issue.ID, `["PASSWORD=\"hunter22\""]`})
+			})
+			if runErr != nil || strings.Contains(stdout+stderr, "hunter22") || !strings.Contains(stderr, "warning: scrubbed") {
+				t.Fatal("JSON environment dump reached command output")
+			}
+			var copies int
+			if err := database.Conn().QueryRow(`SELECT count(*) FROM action_log WHERE instr(new_data, 'hunter22') > 0 OR instr(previous_data, 'hunter22') > 0`).Scan(&copies); err != nil {
+				t.Fatal(err)
+			}
+			if copies != 0 {
+				t.Fatal("JSON environment dump reached persistent undo/action data")
+			}
+		})
+	}
+}
+
+func TestDiagnosticHandoffFlagJSONEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	setTestBaseDir(t, dir)
+	database, err := db.Initialize(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	flag := handoffCmd.Flags().Lookup("done")
+	value := flag.Value.(pflag.SliceValue)
+	original := append([]string(nil), value.GetSlice()...)
+	changed := flag.Changed
+	if err := value.Replace([]string{`["PASSWORD=\"hunter22\""]`}); err != nil {
+		t.Fatal(err)
+	}
+	flag.Changed = true
+	t.Cleanup(func() {
+		_ = value.Replace(original)
+		flag.Changed = changed
+	})
+	event := buildCommandEvent(handoffCmd, nil)
+	if !json.Valid([]byte(event.Flags["done"])) {
+		t.Fatal("handoff array flags must preserve decoded values as JSON")
+	}
+	if err := db.LogCommandUsage(dir, event); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".todos", "command_usage.jsonl"))
+	if err != nil || strings.Contains(string(data), "hunter22") || !strings.Contains(string(data), "[REDACTED:env]") {
+		t.Fatal("actual handoff flag escaping hid credential from diagnostic scrubbing")
+	}
+}

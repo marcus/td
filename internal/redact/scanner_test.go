@@ -71,6 +71,12 @@ func TestScrubPreservesNormalProseAndCode(t *testing.T) {
 		"token: parser consumes a token; key: lookup uses an index",
 		"AUTH_ENABLED=true AUTH_REQUIRED=false SESSION_ID=ses_123",
 		"func sign(key []byte) { return jwt.New(key) }",
+		"const key = secretValue",
+		"let token = tokenValue; var password = passwordValue",
+		"key := someValue",
+		"TOKEN := someValue",
+		"token = process.env.TOKEN",
+		"key = cacheKey; token: config.token",
 	} {
 		clean, findings := Scrub(input)
 		if clean != input || len(findings) != 0 {
@@ -128,5 +134,71 @@ func TestFindJSONDecodesEscapedEnvironmentValues(t *testing.T) {
 	}
 	if findings := FindJSON("PASSWORD=" + secret); len(findings) != 1 || findings[0].Start != len("PASSWORD=") {
 		t.Fatal("invalid JSON should retain ordinary text scanning")
+	}
+}
+
+func TestScrubTextDecodesJSONEnvironmentDumps(t *testing.T) {
+	const secret = "hunter22"
+	for _, input := range []string{
+		`["PASSWORD=\"hunter22\""]`,
+		`{ "PASSWORD": "hunter22" }`,
+		`{"PASSWORD":"[\"hunter22\"]"}`,
+		`{"done":"[\"PASSWORD=\\\"hunter22\\\"\"]","number":18446744073709551615}`,
+	} {
+		clean, findings := ScrubText(input)
+		if len(findings) != 1 || strings.Contains(clean, secret) || !json.Valid([]byte(clean)) {
+			t.Fatalf("JSON environment dump was not scrubbed safely: findings=%+v", findings)
+		}
+		if len(FindJSON(clean)) != 0 {
+			t.Fatal("scrubbed JSON still contains a credential match")
+		}
+		if again, remaining := ScrubText(clean); again != clean || len(remaining) != 0 {
+			t.Fatal("JSON scrubbing must be idempotent")
+		}
+		if strings.Contains(input, "18446744073709551615") && !strings.Contains(clean, "18446744073709551615") {
+			t.Fatal("rewriting JSON changed a large numeric identifier")
+		}
+	}
+}
+
+func TestScrubTextPreservesBytesWithoutFindings(t *testing.T) {
+	for _, input := range []string{
+		"const key = secretValue\nkey := someValue\ntoken = process.env.TOKEN\n",
+		"{\n  \"session_id\": \"ses_123abc\",\n  \"number\": 18446744073709551615\n}\n",
+		"[ \"normal prose\", \"const key = secretValue\" ]",
+		`{"done":"[ \"normal prose\" ]"}`,
+	} {
+		clean, findings := ScrubText(input)
+		if clean != input || len(findings) != 0 {
+			t.Fatal("text without findings was changed")
+		}
+	}
+	if clean, findings := ScrubText("key=secret"); len(findings) != 1 || clean != "key=[REDACTED:env]" {
+		t.Fatal("explicit lowercase credential assignment was missed")
+	}
+}
+
+func TestJSONSessionSnapshotMetadata(t *testing.T) {
+	const snapshot = `{
+  "session":"ses_123abc", "creator_session":"ses_123abc", "implementer_session":"ses_456def",
+  "reviewer_session":"ses_789abc", "review_requested_by_session":"ses_012abc",
+  "closed_by_session":"ses_123def", "requested_by_session":"ses_456abc",
+  "previous_session_id":"ses_456def", "session_id":"ses_789abc",
+  "work_session_id":"ws-0123", "active_work_session":"ws-abcd",
+  "active_work_session_id":"ws-4567", "description":"normal task description"
+}`
+	if findings := FindJSON(snapshot); len(findings) != 0 {
+		t.Fatalf("ordinary snapshot session IDs were treated as credentials: %+v", findings)
+	}
+	if clean, findings := ScrubText(snapshot); clean != snapshot || len(findings) != 0 {
+		t.Fatal("ordinary snapshot metadata was changed")
+	}
+	for _, input := range []string{
+		`{"TOKEN":"ses_still_a_secret"}`, `{"SESSION_COOKIE":"ses_still_a_secret"}`,
+		`{"SESSION_ID":"real-credential-value"}`, `{"SESSION":"ses_still_a_secret"}`,
+	} {
+		if findings := FindJSON(input); len(findings) != 1 {
+			t.Fatal("session metadata exemption hid a credential")
+		}
 	}
 }

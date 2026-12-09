@@ -36,11 +36,11 @@ func LogAgentError(baseDir string, args []string, errMsg string, sessionID strin
 	if args != nil {
 		cleanArgs = make([]string, len(args))
 		for i, arg := range args {
-			cleanArgs[i], _ = redact.Scrub(arg)
+			cleanArgs[i], _ = redact.ScrubText(arg)
 		}
 	}
-	errMsg, _ = redact.Scrub(errMsg)
-	sessionID, _ = redact.Scrub(sessionID)
+	errMsg, _ = redact.ScrubText(errMsg)
+	sessionID, _ = redact.ScrubText(sessionID)
 	entry := AgentError{
 		Timestamp: time.Now().UTC(),
 		Args:      cleanArgs,

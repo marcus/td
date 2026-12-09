@@ -18,7 +18,7 @@ func scrubAgentText(cmd *cobra.Command, text string) string {
 	if allow {
 		return text
 	}
-	clean, findings := redact.Scrub(text)
+	clean, findings := redact.ScrubText(text)
 	if len(findings) > 0 {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: scrubbed %d credential-shaped value(s); use --allow-secrets for intentional fixtures\n", len(findings))
 	}
