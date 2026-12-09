@@ -182,18 +182,26 @@ type ReviewerEligibilityInput struct {
 	WasAnyInvolved bool
 
 	// Declared-role facts from `td delegate` (see
-	// docs/plans/active/td-delegate-design.md). When HasDeclaredImplementer is
-	// true the declared actor decides whether this is a self-review, replacing
-	// the session-inference signals (SessionIsImplementer /
-	// HasImplementationHistory). When false, inference runs unchanged.
+	// Declared-role facts from `td delegate` (see
+	// docs/plans/active/td-delegate-design.md). In trusted mode, when
+	// HasDeclaredImplementer is true, CallerIsDeclaredImplementer decides
+	// whether this is a self-review. In mechanical independence modes
+	// (strict, balanced, delegated), a declaration only tightens the gate
+	// and never clears session implementation history.
 	HasDeclaredImplementer      bool
 	CallerIsDeclaredImplementer bool
 }
 
-// isImplementerSelfReview is the single precedence rule for "is the caller the
-// implementer?": declared role wins; fall back to session inference when no
-// declaration exists. Never both.
-func (in ReviewerEligibilityInput) isImplementerSelfReview() bool {
+// isImplementerSelfReviewMechanical enforces mechanical independence modes
+// (balanced, delegated): a declared implementer only tightens session
+// inference and can never clear a session that actually implemented the issue.
+func (in ReviewerEligibilityInput) isImplementerSelfReviewMechanical() bool {
+	return in.SessionIsImplementer || in.HasImplementationHistory || in.CallerIsDeclaredImplementer
+}
+
+// isImplementerSelfReviewTrusted implements trusted mode's precedence rule:
+// declared role wins when present, falling back to session inference otherwise.
+func (in ReviewerEligibilityInput) isImplementerSelfReviewTrusted() bool {
 	if in.HasDeclaredImplementer {
 		return in.CallerIsDeclaredImplementer
 	}
@@ -275,8 +283,8 @@ func evaluateReviewerStrict(in ReviewerEligibilityInput) ReviewerEligibility {
 
 func evaluateReviewerBalanced(in ReviewerEligibilityInput) ReviewerEligibility {
 	// Balanced still hard-blocks implementation self-approval. Mirrors
-	// cmd/review_policy.go:61-86.
-	if in.isImplementerSelfReview() {
+	// cmd/review_policy.go:61-86. Declarations only tighten balanced mode.
+	if in.isImplementerSelfReviewMechanical() {
 		return ReviewerEligibility{
 			RejectionMessage: fmt.Sprintf("cannot approve: %s of %s", ReasonImplementerCannotReview, in.Issue.ID),
 		}
@@ -311,7 +319,7 @@ func evaluateReviewerDelegated(in ReviewerEligibilityInput) ReviewerEligibility 
 	// that want to route to "close-using-recorded-approval" inspect that
 	// field themselves. This keeps the reviewer predicate stable while
 	// Step 2 wires the new flow.
-	if in.isImplementerSelfReview() {
+	if in.isImplementerSelfReviewMechanical() {
 		return ReviewerEligibility{
 			RejectionMessage: fmt.Sprintf("cannot approve: %s of %s", ReasonImplementerCannotReview, in.Issue.ID),
 		}
@@ -329,7 +337,7 @@ func evaluateReviewerDelegated(in ReviewerEligibilityInput) ReviewerEligibility 
 // looser predicate. A session that merely created or viewed the issue (no
 // started history) still needs no flag, exactly as in delegated mode.
 func evaluateReviewerTrusted(in ReviewerEligibilityInput) ReviewerEligibility {
-	if !in.isImplementerSelfReview() {
+	if !in.isImplementerSelfReviewTrusted() {
 		// Independent session: eligible reviewer, no acknowledgement needed and
 		// not a self-review. It may still credit a reviewer by name, so echo
 		// any attribution through for the audit record.

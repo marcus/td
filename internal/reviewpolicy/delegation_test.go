@@ -10,19 +10,40 @@ func reviewIssue(minor bool) *models.Issue {
 	return &models.Issue{ID: "td-dlg", Status: models.StatusInReview, ImplementerSession: "ses_impl", Minor: minor}
 }
 
-// FM#6: implementer and reviewer sub-agents collapsed into one session. The
-// orchestrator declared a different implementer, so the reviewer is
-// independent and needs no acknowledgement.
+// FM#6: implementer and reviewer sub-agents collapsed into one session. In
+// trusted mode, declaring a different implementer lets the reviewer approve as
+// independent without an acknowledgement flag.
 func TestDeclaredRoleWins_CollapsedSessionIsIndependent(t *testing.T) {
-	for _, mode := range []Mode{ModeDelegated, ModeTrusted, ModeBalanced} {
+	in := ReviewerEligibilityInput{
+		Mode: ModeTrusted, Issue: reviewIssue(false), SessionID: "ses_impl",
+		SessionIsImplementer: true, HasImplementationHistory: true,
+		HasDeclaredImplementer: true, CallerIsDeclaredImplementer: false,
+	}
+	got := EvaluateReviewerEligibility(in)
+	if !got.Allowed || got.SelfReview {
+		t.Errorf("trusted: want independent allow, got %+v", got)
+	}
+}
+
+// Mechanical modes (delegated, balanced, strict) never loosen: an involved
+// implementer cannot declare someone else to bypass the independence gate.
+func TestDeclaredRole_MechanicalModesOnlyTighten(t *testing.T) {
+	for _, mode := range []Mode{ModeDelegated, ModeBalanced, ModeStrict} {
 		in := ReviewerEligibilityInput{
 			Mode: mode, Issue: reviewIssue(false), SessionID: "ses_impl",
 			SessionIsImplementer: true, HasImplementationHistory: true,
 			HasDeclaredImplementer: true, CallerIsDeclaredImplementer: false,
 		}
-		got := EvaluateReviewerEligibility(in)
-		if !got.Allowed || got.SelfReview {
-			t.Errorf("%s: want independent allow, got %+v", mode, got)
+		if got := EvaluateReviewerEligibility(in); got.Allowed {
+			t.Errorf("%s: mechanical mode must reject involved session even if another implementer is declared, got %+v", mode, got)
+		}
+		closeIn := CloseEligibilityInput{
+			Mode: mode, Issue: reviewIssue(false), SessionID: "ses_impl",
+			SessionIsImplementer: true, HasImplementationHistory: true,
+			HasDeclaredImplementer: true, CallerIsDeclaredImplementer: false,
+		}
+		if got := EvaluateCloseEligibility(closeIn); got.Allowed {
+			t.Errorf("%s: mechanical close must reject involved session even if another implementer is declared, got %+v", mode, got)
 		}
 	}
 }
@@ -92,12 +113,22 @@ func TestDeclaredRole_CloseCase2FollowsDeclaration(t *testing.T) {
 		SessionIsImplementer: true, HasImplementationHistory: true,
 		HasDeclaredImplementer: true, CallerIsDeclaredImplementer: false,
 	}
+	// Trusted allows collapsed-session direct close when another implementer is declared.
+	trustedIn := base
+	trustedIn.Mode = ModeTrusted
+	if got := EvaluateCloseEligibility(trustedIn); !got.Allowed {
+		t.Errorf("trusted: declared-independent direct close should be allowed, got %+v", got)
+	}
+	// Delegated is a mechanical boundary and still blocks an involved session.
+	delegatedIn := base
+	delegatedIn.Mode = ModeDelegated
+	if got := EvaluateCloseEligibility(delegatedIn); got.Allowed {
+		t.Errorf("delegated: involved session must not bypass direct close via declaration, got %+v", got)
+	}
+	// Both modes reject the declared implementer even after session rotation.
 	for _, mode := range []Mode{ModeDelegated, ModeTrusted} {
 		in := base
 		in.Mode = mode
-		if got := EvaluateCloseEligibility(in); !got.Allowed {
-			t.Errorf("%s: declared-independent direct close should be allowed, got %+v", mode, got)
-		}
 		in.CallerIsDeclaredImplementer = true
 		in.SessionIsImplementer, in.HasImplementationHistory = false, false
 		if got := EvaluateCloseEligibility(in); got.Allowed {

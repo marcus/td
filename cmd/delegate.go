@@ -25,8 +25,10 @@ var delegateCmd = &cobra.Command{
 	Short: "Declare who implements and who reviews an issue",
 	Long: `Declare the implementer and reviewer actors for an issue.
 
-A declared role takes precedence over session inference when td decides
-whether an approval is a self-review. Without a declaration, td infers the
+In trusted mode, a declared implementer takes precedence over session inference
+when td decides whether an approval is a self-review. In mechanical modes
+(delegated, balanced, strict), declarations only tighten the gate and never
+clear prior session involvement. Without a declaration, td infers the
 implementer from session history exactly as before.
 
 A label names a logical actor. Use the sub-agent's TD_CONTEXT_ID so the
@@ -34,7 +36,7 @@ declaration and the agent's session describe the same actor. "@me" means the
 calling session's own label (its TD_CONTEXT_ID, else its session id).
 
 Declaring a reviewer records intent only. The independence gate stays at
-td approve, so delegation never widens what approve allows.`,
+td approve.`,
 	Example: `  td delegate td-a1b2 --implementer impl-auth --reviewer reviewer-1
   TD_CONTEXT_ID=impl-auth td delegate td-a1b2 --implementer @me
   td delegate td-a1b2 --show --json

@@ -155,12 +155,14 @@ TD_CONTEXT_ID=reviewer-1 td approve td-a1b2 --record-only --reason "diff + tests
 ```
 
 Use the sub-agent's `TD_CONTEXT_ID` as its label (`@me` expands to your own).
-When an implementer is declared, `td approve` and `td close` compare the
-caller's label (its `TD_CONTEXT_ID`, else its session id) with the declared
-implementer instead of consulting session history. Without a declaration
-nothing changes. `--reviewer` records intent only; the gate stays at
-`td approve`. Strict mode only gets stricter. `td delegate <id> --show` and
-`td show` display the declarations; `--clear-implementer` reverts to inference.
+When an implementer is declared, `td approve` and `td close` in trusted mode
+compare the caller's label (its `TD_CONTEXT_ID`, else its session id) with the
+declared implementer instead of consulting session history. In mechanical modes
+(`delegated`, `balanced`, `strict`), declarations only tighten the gate and
+never clear a session that implemented the work. Without a declaration nothing
+changes. `--reviewer` records intent only; the gate stays at `td approve`.
+`td delegate <id> --show` and `td show` display the declarations;
+`--clear-implementer` reverts to inference.
 
 ## Recording proof with `td verify`
 

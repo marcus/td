@@ -89,6 +89,27 @@ func TestDelegate_DeclaredImplementerMakesCollapsedReviewerIndependent(t *testin
 	}
 }
 
+// Mechanical modes (delegated) must not let an implementer bypass the
+// independence boundary by declaring someone else as implementer.
+func TestDelegate_DelegatedModeCannotBypassOwnImplementation(t *testing.T) {
+	database := setupMultiAgentDB(t)
+	setDelegatedMode(t)
+	t.Setenv("TD_SESSION_ID", "impl-session")
+	impl := currentSessionID(t, database)
+
+	issue := inReviewWithHistory(t, database, impl)
+	if out, err := runFlagged(t, delegateCmd, []string{issue.ID}, map[string]string{"implementer": "someone-else"}); err != nil {
+		t.Fatalf("delegate: %v\n%s", err, out)
+	}
+	if out, err := runApproveCmd(t, []string{issue.ID}, nil); err == nil {
+		t.Fatalf("delegated mode must reject implementer self-approval even after declaring another implementer\n%s", out)
+	}
+	got, _ := database.GetIssue(issue.ID)
+	if got.Status != models.StatusInReview {
+		t.Fatalf("status = %s, want in_review", got.Status)
+	}
+}
+
 // FM#5: the declared implementer comes back under a new session. Rotation
 // must not fabricate independence.
 func TestDelegate_RotatedDeclaredImplementerStillSelfReview(t *testing.T) {
