@@ -91,6 +91,10 @@ func (m *Model) setFocusPanel(panel Panel) bool {
 		m.ScrollOffset = make(map[Panel]int)
 	}
 	m.ActivePanel = panel
+	if m.PanelZoomed {
+		m.ZoomedPanel = panel
+		m.updatePanelBounds()
+	}
 	m.clampCursor(panel)
 	m.ensureCursorVisible(panel)
 	return true

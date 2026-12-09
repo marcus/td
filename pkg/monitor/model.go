@@ -42,6 +42,8 @@ type Model struct {
 	HasIssues      bool            // Any non-deleted issue exists (board empty-state copy)
 
 	// UI state
+	PanelZoomed         bool // The active panel fills the available height
+	ZoomedPanel         Panel
 	ActivePanel         Panel
 	ScrollOffset        map[Panel]int
 	Cursor              map[Panel]int    // Per-panel cursor position (selected row)

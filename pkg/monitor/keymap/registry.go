@@ -48,6 +48,8 @@ const (
 	CmdToggleHelp Command = "toggle-help"
 	CmdRefresh    Command = "refresh"
 
+	CmdTogglePanelZoom Command = "toggle-panel-zoom"
+
 	// Navigation commands
 	CmdNextPanel    Command = "next-panel"
 	CmdPrevPanel    Command = "prev-panel"

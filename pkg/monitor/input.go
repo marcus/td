@@ -794,13 +794,22 @@ func (m *Model) updatePanelBounds() {
 	availableHeight := m.Height - footerHeight - searchBarHeight
 
 	// Calculate panel heights from ratios
-	panelHeights := [3]int{
-		int(float64(availableHeight) * m.PaneHeights[0]),
-		int(float64(availableHeight) * m.PaneHeights[1]),
-		int(float64(availableHeight) * m.PaneHeights[2]),
+	var panelHeights [3]int
+	if m.PanelZoomed {
+		for i := range panelHeights {
+			if Panel(i) == m.ZoomedPanel {
+				panelHeights[i] = availableHeight
+			}
+		}
+	} else {
+		panelHeights = [3]int{
+			int(float64(availableHeight) * m.PaneHeights[0]),
+			int(float64(availableHeight) * m.PaneHeights[1]),
+			int(float64(availableHeight) * m.PaneHeights[2]),
+		}
+		// Adjust last panel to absorb rounding errors
+		panelHeights[2] = availableHeight - panelHeights[0] - panelHeights[1]
 	}
-	// Adjust last panel to absorb rounding errors
-	panelHeights[2] = availableHeight - panelHeights[0] - panelHeights[1]
 
 	// Calculate Y positions for each panel (stacked vertically)
 	// Order: search bar (optional) → Current Work → Task List → Activity → footer
@@ -820,6 +829,9 @@ func (m *Model) updatePanelBounds() {
 	m.DividerBounds[1] = Rect{X: 0, Y: y - 1, W: m.Width, H: 3}
 
 	m.PanelBounds[PanelActivity] = Rect{X: 0, Y: y, W: m.Width, H: panelHeights[2]}
+	if m.PanelZoomed {
+		m.DividerBounds = [2]Rect{}
+	}
 }
 
 // handleMouse processes mouse events for panel selection and row clicking
