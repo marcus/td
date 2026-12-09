@@ -66,65 +66,10 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 			queryStr = positionalQuery
 		}
 
-		if queryStr != "" {
-			// Use TDQ query engine
-			sess, _ := session.GetOrCreate(database)
-			sessionID := ""
-			if sess != nil {
-				sessionID = sess.ID
-			}
-
-			sortBy, _ := cmd.Flags().GetString("sort")
-			sortDesc, _ := cmd.Flags().GetBool("reverse")
-
-			result, err := query.ExecuteDetailed(database, queryStr, sessionID, query.ExecuteOptions{
-				Limit:    limit,
-				SortBy:   sortBy,
-				SortDesc: sortDesc,
-			})
-			if err != nil {
-				output.Error("Query error: %v", err)
-				return err
-			}
-
-			results := result.Issues
-			metadata := newListEnvelope(results, result.Matched, limit, result.ScanLimited)
-			if jsonEnvelope {
-				return output.JSON(metadata)
-			}
-			defer metadata.notice(cmd)
-
-			// Output format
-			format, _ := cmd.Flags().GetString("format")
-			jsonOutput := jsonMode(cmd)
-			if format == "json" || jsonOutput {
-				return output.JSON(jsonList(results))
-			}
-
-			long, _ := cmd.Flags().GetBool("long")
-			if format == "long" || long {
-				for _, issue := range results {
-					logs, _ := database.GetLogs(issue.ID, 5)
-					handoff, _ := database.GetLatestHandoff(issue.ID)
-					// Same pre-render sanitization as `td show`: this renders the
-					// identical block from the identical function, so it carries
-					// the identical forgery vectors.
-					fmt.Print(output.FormatIssueLong(output.SanitizedForDisplay(&issue), logs, handoff))
-					fmt.Println("---")
-				}
-				return nil
-			}
-
-			for _, issue := range results {
-				fmt.Println(output.FormatIssueShort(&issue))
-			}
-			if len(results) == 0 {
-				fmt.Println("No issues found")
-			}
-			return nil
-		}
+		hasTDQ := queryStr != ""
 
 		opts := db.ListIssuesOptions{}
+		hasExplicitFilter := false
 
 		// Check if --all flag is set
 		showAll, _ := cmd.Flags().GetBool("all")
@@ -148,12 +93,15 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 							return fmt.Errorf("invalid status: %s", part)
 						}
 						opts.Status = append(opts.Status, status)
+						hasExplicitFilter = true
 					}
 				}
 			}
 		}
-		if !showAll && len(opts.Status) == 0 {
-			// Default: exclude closed issues unless --all is specified
+		if !hasTDQ && !showAll && len(opts.Status) == 0 {
+			// Default (non-TDQ only): exclude closed issues unless --all is specified.
+			// When a TDQ query is given, the expression decides the base set and only
+			// explicit CLI filter flags narrow it further.
 			opts.Status = []models.Status{
 				models.StatusOpen,
 				models.StatusInProgress,
@@ -171,33 +119,51 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 					return fmt.Errorf("invalid type: %s", t)
 				}
 				opts.Type = append(opts.Type, typ)
+				hasExplicitFilter = true
 			}
 		}
 
 		// Parse ID filter
 		if ids, _ := cmd.Flags().GetStringArray("id"); len(ids) > 0 {
 			opts.IDs = ids
+			hasExplicitFilter = true
 		}
 
 		// Parse labels filter
 		if labels, _ := cmd.Flags().GetStringArray("labels"); len(labels) > 0 {
 			opts.Labels = labels
+			hasExplicitFilter = true
 		}
 
 		// Priority filter
 		opts.Priority, _ = cmd.Flags().GetString("priority")
+		if opts.Priority != "" {
+			hasExplicitFilter = true
+		}
 
 		// Points filter
 		if pointsStr, _ := cmd.Flags().GetString("points"); pointsStr != "" {
 			opts.PointsMin, opts.PointsMax = parsePointsFilter(pointsStr)
+			if opts.PointsMin > 0 || opts.PointsMax > 0 {
+				hasExplicitFilter = true
+			}
 		}
 
 		// Search filter
 		opts.Search, _ = cmd.Flags().GetString("search")
+		if opts.Search != "" {
+			hasExplicitFilter = true
+		}
 
 		// Implementer/reviewer filters
 		opts.Implementer, _ = cmd.Flags().GetString("implementer")
+		if opts.Implementer != "" {
+			hasExplicitFilter = true
+		}
 		opts.Reviewer, _ = cmd.Flags().GetString("reviewer")
+		if opts.Reviewer != "" {
+			hasExplicitFilter = true
+		}
 
 		// Parent filter
 		if parentID, _ := cmd.Flags().GetString("parent"); parentID != "" {
@@ -207,6 +173,7 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 				return err
 			}
 			opts.ParentID = resolvedParentID
+			hasExplicitFilter = true
 		}
 
 		// Epic filter
@@ -217,6 +184,7 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 				return err
 			}
 			opts.EpicID = resolvedEpicID
+			hasExplicitFilter = true
 		}
 
 		// Reviewable filter
@@ -236,6 +204,7 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 			reviewableMode = true
 			reviewableIncludeApproved, _ = cmd.Flags().GetBool("include-approved")
 			reviewableSessionID = sess.ID
+			hasExplicitFilter = true
 		}
 
 		// Mine filter (issues where current session is implementer)
@@ -246,22 +215,33 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 				return err
 			}
 			opts.Implementer = sess.ID
+			hasExplicitFilter = true
 		}
 
 		// Open shorthand (--open is equivalent to --status open)
 		if open, _ := cmd.Flags().GetBool("open"); open {
 			opts.Status = []models.Status{models.StatusOpen}
+			hasExplicitFilter = true
 		}
 
 		// Date filters
 		if created, _ := cmd.Flags().GetString("created"); created != "" {
 			opts.CreatedAfter, opts.CreatedBefore = parseDateFilter(created)
+			if !opts.CreatedAfter.IsZero() || !opts.CreatedBefore.IsZero() {
+				hasExplicitFilter = true
+			}
 		}
 		if updated, _ := cmd.Flags().GetString("updated"); updated != "" {
 			opts.UpdatedAfter, opts.UpdatedBefore = parseDateFilter(updated)
+			if !opts.UpdatedAfter.IsZero() || !opts.UpdatedBefore.IsZero() {
+				hasExplicitFilter = true
+			}
 		}
 		if closed, _ := cmd.Flags().GetString("closed"); closed != "" {
 			opts.ClosedAfter, opts.ClosedBefore = parseDateFilter(closed)
+			if !opts.ClosedAfter.IsZero() || !opts.ClosedBefore.IsZero() {
+				hasExplicitFilter = true
+			}
 		}
 
 		// Sorting
@@ -269,7 +249,8 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 		opts.SortDesc, _ = cmd.Flags().GetBool("reverse")
 
 		// Fetch all matches so the count and limit reflect every filter.
-		// In particular, reviewable approvals must be filtered before limiting.
+		// In particular, reviewable approvals and TDQ+flag compositions must be
+		// filtered before limiting.
 
 		// Temporal filters (GTD deferral)
 		deferred, _ := cmd.Flags().GetBool("deferred")
@@ -279,34 +260,80 @@ is true. Legacy JSON and text output report incomplete results on stderr.`,
 
 		if deferred {
 			opts.DeferredOnly = true
+			hasExplicitFilter = true
 		} else if overdue {
 			opts.OverdueOnly = true
+			hasExplicitFilter = true
 		} else if surfacing {
 			opts.SurfacingOnly = true
+			hasExplicitFilter = true
 		} else if dueSoon {
 			opts.DueSoonDays = 3
-		} else if !showAll {
+			hasExplicitFilter = true
+		} else if !hasTDQ && !showAll {
 			opts.ExcludeDeferred = true
 		}
 
-		issues, err := database.ListIssues(opts)
-		if err != nil {
-			output.Error("failed to list issues: %v", err)
-			return err
-		}
-
+		var issues []models.Issue
+		var scanLimited bool
 		readyReviews := make(map[string]*models.IssueReview)
-		if reviewableMode {
-			issues, readyReviews, err = listReviewableIssues(database, opts, issues, reviewableSessionID, reviewableIncludeApproved)
+
+		if hasTDQ {
+			sess, _ := session.GetOrCreate(database)
+			sessionID := ""
+			if sess != nil {
+				sessionID = sess.ID
+			}
+
+			// Evaluate TDQ with Limit: 0 so we can compose with any explicit CLI
+			// filter flags before counting totals and applying --limit.
+			result, err := query.ExecuteDetailed(database, queryStr, sessionID, query.ExecuteOptions{
+				Limit:    0,
+				SortBy:   opts.SortBy,
+				SortDesc: opts.SortDesc,
+			})
 			if err != nil {
+				output.Error("Query error: %v", err)
 				return err
 			}
+
+			scanLimited = result.ScanLimited
+			issues = result.Issues
+
+			if hasExplicitFilter && len(issues) > 0 {
+				cliIssues, err := database.ListIssues(opts)
+				if err != nil {
+					output.Error("failed to list issues: %v", err)
+					return err
+				}
+				if reviewableMode {
+					cliIssues, readyReviews, err = listReviewableIssues(database, opts, cliIssues, reviewableSessionID, reviewableIncludeApproved)
+					if err != nil {
+						return err
+					}
+				}
+				issues = intersectIssuesByID(issues, cliIssues)
+			}
+		} else {
+			issues, err = database.ListIssues(opts)
+			if err != nil {
+				output.Error("failed to list issues: %v", err)
+				return err
+			}
+
+			if reviewableMode {
+				issues, readyReviews, err = listReviewableIssues(database, opts, issues, reviewableSessionID, reviewableIncludeApproved)
+				if err != nil {
+					return err
+				}
+			}
 		}
+
 		total := len(issues)
 		if limit > 0 && len(issues) > limit {
 			issues = issues[:limit]
 		}
-		metadata := newListEnvelope(issues, total, limit, false)
+		metadata := newListEnvelope(issues, total, limit, scanLimited)
 		if jsonEnvelope {
 			return output.JSON(metadata)
 		}
@@ -402,6 +429,22 @@ func (result listEnvelope) notice(cmd *cobra.Command) {
 	} else if result.Truncated {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%d of %d issues shown; use --limit N or --limit 0 to show more.\n", result.Shown, result.Total)
 	}
+}
+
+// intersectIssuesByID preserves the order of primary while keeping only issues
+// whose ID also appears in allowedIssues.
+func intersectIssuesByID(primary, allowedIssues []models.Issue) []models.Issue {
+	allowed := make(map[string]bool, len(allowedIssues))
+	for _, issue := range allowedIssues {
+		allowed[issue.ID] = true
+	}
+	result := make([]models.Issue, 0, len(primary))
+	for _, issue := range primary {
+		if allowed[issue.ID] {
+			result = append(result, issue)
+		}
+	}
+	return result
 }
 
 // Filter recorded approvals before limiting, and combine the two review buckets
