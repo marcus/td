@@ -9,9 +9,9 @@ import (
 
 	"github.com/marcus/td/internal/agent"
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/output"
 	"github.com/marcus/td/internal/session"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -41,7 +41,7 @@ var initCmd = &cobra.Command{
 		fmt.Printf("INITIALIZED %s\n", todosPath)
 
 		// Add to .gitignore if in a git repo
-		if git.IsRepo() {
+		if vcs.Current().IsRepo() {
 			gitignorePath := filepath.Join(baseDir, ".gitignore")
 			addToGitignore(gitignorePath)
 		}

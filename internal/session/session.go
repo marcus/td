@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/marcus/td/internal/workdir"
 )
 
@@ -94,7 +94,7 @@ func generateID() (string, error) {
 
 // getCurrentBranch returns the current git branch, or "default" if not in a repo
 func getCurrentBranch() string {
-	state, err := git.GetState()
+	state, err := vcs.Current().State()
 	if err != nil {
 		return defaultBranch
 	}

@@ -148,7 +148,7 @@ var syncCmd = &cobra.Command{
 	},
 }
 
-func runSyncStatus(database *db.DB, client *syncclient.Client, state *db.SyncState) error {
+func runSyncStatus(database *db.DB, client tdsync.Backend, state *db.SyncState) error {
 	pending, err := database.CountPendingEvents()
 	if err != nil {
 		output.Error("count pending: %v", err)
@@ -182,7 +182,7 @@ func runSyncStatus(database *db.DB, client *syncclient.Client, state *db.SyncSta
 	return nil
 }
 
-func runBootstrap(database *db.DB, client *syncclient.Client, state *db.SyncState) (*db.DB, error) {
+func runBootstrap(database *db.DB, client tdsync.Backend, state *db.SyncState) (*db.DB, error) {
 	threshold := syncconfig.GetSnapshotThreshold()
 	if threshold <= 0 {
 		return nil, errBootstrapNotNeeded
@@ -418,7 +418,7 @@ func filterEventsForSync(events []tdsync.Event, validator tdsync.EntityValidator
 	return filtered
 }
 
-func runPush(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID string) error {
+func runPush(database *db.DB, client tdsync.Backend, state *db.SyncState, deviceID string) error {
 	sess, err := session.GetOrCreate(database)
 	if err != nil {
 		output.Error("get session: %v", err)
@@ -553,7 +553,7 @@ func runPush(database *db.DB, client *syncclient.Client, state *db.SyncState, de
 	return nil
 }
 
-func runPull(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID string) error {
+func runPull(database *db.DB, client tdsync.Backend, state *db.SyncState, deviceID string) error {
 	lastSeq := state.LastPulledServerSeq
 	totalPulled := 0
 	totalApplied := 0

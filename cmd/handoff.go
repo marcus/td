@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/input"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -153,7 +153,7 @@ Or use flags with values, stdin (-), or file (@path):
 		}
 
 		// Capture git state
-		gitState, gitErr := git.GetState()
+		gitState, gitErr := vcs.Current().State()
 		if gitErr == nil {
 			if err := database.AddGitSnapshot(&models.GitSnapshot{
 				IssueID:    issueID,
@@ -180,12 +180,12 @@ Or use flags with values, stdin (-), or file (@path):
 			// Check for commits since start
 			startSnapshot, _ := database.GetStartSnapshot(issueID)
 			if startSnapshot != nil {
-				commits, _ := git.GetCommitsSince(startSnapshot.CommitSHA)
+				commits, _ := vcs.Current().CommitsSince(startSnapshot.CommitSHA)
 				fmt.Printf("Git: %s (%s) +%d commits since start\n",
 					output.ShortSHA(gitState.CommitSHA), gitState.Branch, commits)
 
 				// Show diff stats
-				diffStats, err := git.GetDiffStatsSince(startSnapshot.CommitSHA)
+				diffStats, err := vcs.Current().DiffStatsSince(startSnapshot.CommitSHA)
 				if err == nil && diffStats.FilesChanged > 0 {
 					fmt.Printf("Changed: %d files (+%d -%d)\n",
 						diffStats.FilesChanged, diffStats.Additions, diffStats.Deletions)

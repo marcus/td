@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
 	"github.com/marcus/td/internal/session"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/marcus/td/internal/workflow"
 	"github.com/spf13/cobra"
 )
@@ -85,7 +85,7 @@ Examples:
 		reason, _ := cmd.Flags().GetString("reason")
 
 		// Capture git state once for all issues
-		gitState, gitErr := git.GetState()
+		gitState, gitErr := vcs.Current().State()
 
 		started := 0
 		failed := 0

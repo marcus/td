@@ -391,7 +391,7 @@ func (s *Server) autoSyncOnce() {
 }
 
 // serveAutoSyncPush pushes pending events. Simplified version of cmd/autosync.go.
-func serveAutoSyncPush(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID, sessionID string) error {
+func serveAutoSyncPush(database *db.DB, client tdsync.Backend, state *db.SyncState, deviceID, sessionID string) error {
 	conn := database.Conn()
 	tx, err := conn.Begin()
 	if err != nil {
@@ -462,7 +462,7 @@ func serveAutoSyncPush(database *db.DB, client *syncclient.Client, state *db.Syn
 }
 
 // serveAutoSyncPull pulls remote events. Simplified version of cmd/autosync.go.
-func serveAutoSyncPull(database *db.DB, client *syncclient.Client, state *db.SyncState, deviceID string) error {
+func serveAutoSyncPull(database *db.DB, client tdsync.Backend, state *db.SyncState, deviceID string) error {
 	lastSeq := state.LastPulledServerSeq
 
 	for {

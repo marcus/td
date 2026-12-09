@@ -10,9 +10,9 @@ import (
 
 	"github.com/marcus/td/internal/db"
 	"github.com/marcus/td/internal/dependency"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/query"
+	"github.com/marcus/td/internal/vcs"
 )
 
 // This file contains the write-side HTTP handlers (POST/PATCH/PUT/DELETE for
@@ -23,7 +23,7 @@ import (
 // so the existing route registrations continue to work unchanged.
 //
 // Local-process couplings have been gated:
-//   - git.GetState() is only consulted when ctx.BaseDir != "" (we read it from
+//   - vcs.Detect(ctx.BaseDir).State() is only consulted when ctx.BaseDir != "" (we read it from
 //     the on-disk repo). td-sync passes BaseDir == "" and skips branch capture.
 //   - Focus writes require ctx.BaseDir and write local-only DB session_state;
 //     handlers return a 503-equivalent when called without a local root.
@@ -121,7 +121,7 @@ func HandleCreateIssue(ctx HandlerContext, w http.ResponseWriter, r *http.Reques
 	// td-sync invocations pass BaseDir == "" and intentionally skip branch
 	// capture (no meaningful local repo to inspect).
 	if ctx.BaseDir != "" {
-		gitState, _ := git.GetState()
+		gitState, _ := vcs.Detect(ctx.BaseDir).State()
 		if gitState != nil {
 			issue.CreatedBranch = gitState.Branch
 		}

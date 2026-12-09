@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/marcus/td/internal/db"
-	"github.com/marcus/td/internal/git"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/output"
+	"github.com/marcus/td/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -556,7 +556,7 @@ func newShowGitContext(cmd *cobra.Command) (context.Context, context.CancelFunc)
 
 type showGitDetails struct {
 	snapshot *models.GitSnapshot
-	summary  *git.Summary
+	summary  *vcs.Summary
 	err      error
 }
 
@@ -570,7 +570,7 @@ func getShowGitDetails(cmd *cobra.Command, database *db.DB, issueID string, ctx 
 	if snapshot == nil {
 		return nil
 	}
-	summary, err := git.GetSummarySince(ctx, snapshot.CommitSHA)
+	summary, err := vcs.Current().SummarySince(ctx, snapshot.CommitSHA)
 	return &showGitDetails{snapshot: snapshot, summary: summary, err: err}
 }
 
