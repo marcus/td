@@ -926,7 +926,7 @@ To surface issues reviewed by a sub-agent that you can close, use
 				// balanced fallback would incorrectly block via WasAnyInvolved.
 				// Under trusted, an implementer may record a self-approval only by
 				// also passing --self-review, exactly as on the approve+close path.
-				eligibility := evaluateApproveEligibilityWithAttribution(issue, sess.ID, wasInvolved, wasImplInvolved, mode, selfReview, reviewedBy)
+				eligibility := evaluateApproveEligibilityDeclared(issue, sess.ID, wasInvolved, wasImplInvolved, mode, selfReview, reviewedBy, resolveDeclaredImplementer(database, issueID, sess))
 				if !eligibility.Allowed {
 					if !all {
 						if jsonOutput {
@@ -1043,7 +1043,7 @@ To surface issues reviewed by a sub-agent that you can close, use
 					hasImplHistoryForIssue = true
 				}
 
-				closeDec := evaluateCloseEligibilityForBaseDir(baseDir, issue, sess.ID, wasInvolved, wasImplInvolved, hasImplHistoryForIssue, true /*hasActiveApproval*/, selfReview, reviewedBy)
+				closeDec := evaluateCloseEligibilityForBaseDir(baseDir, issue, sess.ID, wasInvolved, wasImplInvolved, hasImplHistoryForIssue, true /*hasActiveApproval*/, selfReview, reviewedBy, resolveDeclaredImplementer(database, issueID, sess))
 				if !closeDec.Allowed {
 					msg := closeDec.RejectionMessage
 					if msg == "" {
@@ -1205,7 +1205,7 @@ To surface issues reviewed by a sub-agent that you can close, use
 			// balanced's WasAnyInvolved block. In trusted mode the --self-review
 			// flag converts the implementer self-review rejection into an
 			// audited allow.
-			eligibility := evaluateApproveEligibilityWithAttribution(issue, sess.ID, wasInvolved, wasImplementationInvolved, mode, selfReview, reviewedBy)
+			eligibility := evaluateApproveEligibilityDeclared(issue, sess.ID, wasInvolved, wasImplementationInvolved, mode, selfReview, reviewedBy, resolveDeclaredImplementer(database, issueID, sess))
 			if !eligibility.Allowed {
 				if !all { // Only show error for explicit requests
 					if jsonOutput {
@@ -1749,7 +1749,7 @@ Examples:
 				hasImplementationHistory = true // Conservative: assume implementation history on error
 			}
 
-			eligibility := evaluateCloseEligibility(issue, sess.ID, wasInvolved, wasImplementationInvolved, hasImplementationHistory)
+			eligibility := evaluateCloseEligibilityDeclared(issue, sess.ID, wasInvolved, wasImplementationInvolved, hasImplementationHistory, reviewpolicy.ModeStrict, false, false, "", resolveDeclaredImplementer(database, issueID, sess))
 
 			if !eligibility.Allowed {
 				if selfCloseException == "" && adminReason == "" {

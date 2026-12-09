@@ -197,6 +197,9 @@ Examples:
 			if err := database.RecordSessionAction(issueID, sess.ID, models.ActionSessionStarted); err != nil {
 				emitWarn("failed to record session history: %v", err)
 			}
+			// Bind a declared implementer label to the session observed
+			// acting as it (advisory; policy keys on the label).
+			_ = database.BindDelegationSession(issueID, models.RoleImplementer, actorLabel(sess), sess.ID)
 
 			// Log the start
 			logMsg := "Started work"

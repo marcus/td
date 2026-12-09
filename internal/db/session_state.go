@@ -99,9 +99,50 @@ func (db *DB) GetActiveWorkSession(scope SessionStateScope) (string, error) {
 		return value, nil
 	}
 	if scope.LegacyGetActiveWorkSession != nil {
-		return scope.LegacyGetActiveWorkSession(scope.ConfigBaseDir)
+		legacy, err := scope.LegacyGetActiveWorkSession(scope.ConfigBaseDir)
+		if err != nil || legacy == "" {
+			return legacy, err
+		}
+		// config.json held one global active work session. Hand it only to the
+		// session that started it (and only while it is open), so parallel
+		// agents with no scoped row yet do not all inherit one agent's work
+		// session (GitHub #94). An id with no work_sessions row passes through
+		// unchanged.
+		var owner string
+		var ended sql.NullTime
+		err = db.conn.QueryRow(`SELECT session_id, ended_at FROM work_sessions WHERE id = ?`, legacy).Scan(&owner, &ended)
+		if err == sql.ErrNoRows {
+			return legacy, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if ended.Valid || (owner != "" && owner != scope.SessionID) {
+			return "", nil
+		}
+		return legacy, nil
 	}
 	return "", nil
+}
+
+// ListWorkSessionHolders maps each work session id that is active in some
+// session's state to the session ids holding it.
+func (db *DB) ListWorkSessionHolders() (map[string][]string, error) {
+	rows, err := db.conn.Query(`SELECT active_work_session_id, session_id FROM session_state
+		WHERE active_work_session_id != '' ORDER BY session_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]string{}
+	for rows.Next() {
+		var wsID, sessionID string
+		if err := rows.Scan(&wsID, &sessionID); err != nil {
+			return nil, err
+		}
+		out[wsID] = append(out[wsID], sessionID)
+	}
+	return out, rows.Err()
 }
 
 // ClearActiveWorkSession clears the scoped active work session in the local DB.

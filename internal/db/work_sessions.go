@@ -207,6 +207,39 @@ func (db *DB) GetWorkSessionIssues(wsID string) ([]string, error) {
 	return ids, nil
 }
 
+// FindOpenWorkSessions returns open (not ended) work sessions whose id or
+// name equals ref, newest first. More than one result means the name is
+// ambiguous.
+func (db *DB) FindOpenWorkSessions(ref string) ([]models.WorkSession, error) {
+	rows, err := db.conn.Query(`SELECT id FROM work_sessions
+		WHERE ended_at IS NULL AND (id = ? OR name = ?) ORDER BY started_at DESC`, ref, ref)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]models.WorkSession, 0, len(ids))
+	for _, id := range ids {
+		ws, err := db.GetWorkSession(id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *ws)
+	}
+	return out, nil
+}
+
 // ListWorkSessions returns recent work sessions
 func (db *DB) ListWorkSessions(limit int) ([]models.WorkSession, error) {
 	query := `SELECT id, name, session_id, worktree_id, worktree_root, repo_root, started_at, ended_at, start_sha, end_sha

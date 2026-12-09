@@ -14,6 +14,7 @@ import (
 	"github.com/marcus/td/internal/features"
 	"github.com/marcus/td/internal/models"
 	"github.com/marcus/td/internal/reviewpolicy"
+	"github.com/marcus/td/internal/session"
 )
 
 type approveEligibility struct {
@@ -155,6 +156,13 @@ func evaluateApproveEligibilityWithMode(issue *models.Issue, sessionID string, w
 // also carries the --reviewed-by attestation. evaluateApproveEligibilityWithMode
 // delegates to it with an empty attribution so existing callers are unaffected.
 func evaluateApproveEligibilityWithAttribution(issue *models.Issue, sessionID string, wasInvolved, wasImplementationInvolved bool, mode reviewpolicy.Mode, selfReview bool, attributedTo string) approveEligibility {
+	return evaluateApproveEligibilityDeclared(issue, sessionID, wasInvolved, wasImplementationInvolved, mode, selfReview, attributedTo, declaredRole{})
+}
+
+// evaluateApproveEligibilityDeclared adds the `td delegate` facts. Live
+// approve paths use it so a declared implementer takes precedence over
+// session inference (declaredRole{} means no declaration: inference only).
+func evaluateApproveEligibilityDeclared(issue *models.Issue, sessionID string, wasInvolved, wasImplementationInvolved bool, mode reviewpolicy.Mode, selfReview bool, attributedTo string, declared declaredRole) approveEligibility {
 	balancedPolicy := mode == reviewpolicy.ModeBalanced
 
 	in := reviewpolicy.ReviewerEligibilityInput{
@@ -167,6 +175,9 @@ func evaluateApproveEligibilityWithAttribution(issue *models.Issue, sessionID st
 		WasAnyInvolved:           wasInvolved,
 		SelfReviewAcknowledged:   selfReview,
 		AttributedTo:             attributedTo,
+
+		HasDeclaredImplementer:      declared.Has,
+		CallerIsDeclaredImplementer: declared.CallerIs,
 	}
 	decision := reviewpolicy.EvaluateReviewerEligibility(in)
 
@@ -204,7 +215,7 @@ func evaluateApproveEligibilityWithAttribution(issue *models.Issue, sessionID st
 
 	// Preserve the historical rejection wording exactly.
 	if balancedPolicy {
-		if in.SessionIsImplementer || in.HasImplementationHistory {
+		if in.SessionIsImplementer || in.HasImplementationHistory || declared.CallerIs {
 			return approveEligibility{
 				Allowed:          false,
 				RejectionMessage: fmt.Sprintf("cannot approve: you were involved with implementation of %s", issue.ID),
@@ -256,13 +267,14 @@ func evaluateCloseEligibilityForBaseDir(
 	hasActiveApproval bool,
 	selfReview bool,
 	attributedTo string,
+	declared declaredRole,
 ) closeEligibility {
 	mode, err := resolveReviewPolicyMode(baseDir)
 	if err != nil {
 		// Fail-closed: unknown mode configurations drop to strict rules.
 		mode = reviewpolicy.ModeStrict
 	}
-	return evaluateCloseEligibilityWithMode(issue, sessionID, wasInvolved, wasImplementationInvolved, hasImplementationHistory, mode, hasActiveApproval, selfReview, attributedTo)
+	return evaluateCloseEligibilityDeclared(issue, sessionID, wasInvolved, wasImplementationInvolved, hasImplementationHistory, mode, hasActiveApproval, selfReview, attributedTo, declared)
 }
 
 // evaluateCloseEligibilityWithMode is the shared implementation behind
@@ -274,6 +286,17 @@ func evaluateCloseEligibilityWithMode(
 	issue *models.Issue, sessionID string,
 	wasInvolved, wasImplementationInvolved, hasImplementationHistory bool,
 	mode reviewpolicy.Mode, hasActiveApproval bool, selfReview bool, attributedTo string,
+) closeEligibility {
+	return evaluateCloseEligibilityDeclared(issue, sessionID, wasInvolved, wasImplementationInvolved, hasImplementationHistory, mode, hasActiveApproval, selfReview, attributedTo, declaredRole{})
+}
+
+// evaluateCloseEligibilityDeclared is evaluateCloseEligibilityWithMode plus
+// the `td delegate` facts.
+func evaluateCloseEligibilityDeclared(
+	issue *models.Issue, sessionID string,
+	wasInvolved, wasImplementationInvolved, hasImplementationHistory bool,
+	mode reviewpolicy.Mode, hasActiveApproval bool, selfReview bool, attributedTo string,
+	declared declaredRole,
 ) closeEligibility {
 	in := reviewpolicy.CloseEligibilityInput{
 		Mode:                      mode,
@@ -288,6 +311,9 @@ func evaluateCloseEligibilityWithMode(
 		HasActiveApproval:         hasActiveApproval,
 		SelfReviewAcknowledged:    selfReview,
 		AttributedTo:              attributedTo,
+
+		HasDeclaredImplementer:      declared.Has,
+		CallerIsDeclaredImplementer: declared.CallerIs,
 	}
 
 	decision := reviewpolicy.EvaluateCloseEligibility(in)
@@ -326,7 +352,7 @@ func evaluateCloseEligibilityWithMode(
 			RejectionMessage: "cannot close: issue not found",
 		}
 	}
-	if in.SessionIsImplementer || wasImplementationInvolved {
+	if in.SessionIsImplementer || wasImplementationInvolved || declared.CallerIs {
 		return closeEligibility{
 			Allowed:          false,
 			RejectionMessage: fmt.Sprintf("cannot close own implementation: %s", issue.ID),
@@ -354,4 +380,38 @@ func evaluateCloseEligibilityWithMode(
 		Allowed:          false,
 		RejectionMessage: decision.RejectionMessage,
 	}
+}
+
+// declaredRole carries the `td delegate` facts for one caller and issue.
+type declaredRole struct {
+	Has      bool   // an active implementer declaration exists
+	CallerIs bool   // the caller's actor label matches it
+	Label    string // the declared implementer label, for messages
+}
+
+// actorLabel is the caller's logical identity for delegation: its
+// TD_CONTEXT_ID when set, else its session id.
+func actorLabel(sess *session.Session) string {
+	if sess == nil {
+		return ""
+	}
+	if sess.MatchContextID != "" {
+		return sess.MatchContextID
+	}
+	return sess.ID
+}
+
+// resolveDeclaredImplementer looks up the active declared implementer and
+// compares it to the caller. A lookup error fails closed: it reports the
+// caller as the declared implementer so a broken read cannot widen approve.
+func resolveDeclaredImplementer(database *db.DB, issueID string, sess *session.Session) declaredRole {
+	d, err := database.GetActiveDelegation(issueID, models.RoleImplementer)
+	if err != nil {
+		return declaredRole{Has: true, CallerIs: true}
+	}
+	if d == nil {
+		return declaredRole{}
+	}
+	label := actorLabel(sess)
+	return declaredRole{Has: true, CallerIs: label != "" && (label == d.ActorLabel || (sess != nil && sess.ID == d.ActorLabel)), Label: d.ActorLabel}
 }
