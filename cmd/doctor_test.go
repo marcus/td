@@ -3,6 +3,9 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/marcus/td/internal/agent"
+	"github.com/marcus/td/internal/db"
 )
 
 func TestDoctorSetupRerunnable(t *testing.T) {
@@ -114,5 +118,70 @@ func TestDoctorCLIJSONAndExitStatus(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".config", "td", "auth.json")); !os.IsNotExist(err) {
 		t.Fatal("doctor wrote login credentials")
+	}
+}
+
+func TestDoctorHealthyCheckIsReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	checks := doctorSetup(dir, func(string) bool { return true })
+	for _, c := range checks {
+		if c.Status != "ok" {
+			t.Fatalf("setup: %+v", checks)
+		}
+	}
+	database, err := db.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SetSyncState("proj-doctor"); err != nil {
+		t.Fatal(err)
+	}
+	_ = database.Close()
+	authDir := filepath.Join(dir, ".config", "td")
+	if err := os.MkdirAll(authDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(authDir, "auth.json"), []byte(`{"api_key":"doctor-test-key","device_id":"doctor-device"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/healthz":
+			fmt.Fprint(w, `{"status":"ok"}`)
+		case "/v1/projects":
+			if r.Header.Get("Authorization") != "Bearer doctor-test-key" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `[]`)
+		default:
+			t.Errorf("unexpected doctor request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	dbPath := filepath.Join(dir, ".todos", "issues.db")
+	before, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(buildTD(t), "doctor", "--check", "--json")
+	child.Dir = dir
+	child.Env = append(os.Environ(), "HOME="+dir, "TD_WORK_DIR="+dir, "TD_SYNC_URL="+server.URL, "TD_FEATURE_SYNC_AUTOSYNC=true")
+	out, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("healthy check: %v %s", err, out)
+	}
+	var report doctorReport
+	if err := json.Unmarshal(out, &report); err != nil || !report.OK {
+		t.Fatalf("healthy JSON: %v %s", err, out)
+	}
+	after, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("doctor --check changed the database")
 	}
 }

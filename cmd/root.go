@@ -82,10 +82,12 @@ func Execute() {
 	cmdStartTime = time.Now()
 	executedCmd = nil // Reset for this execution
 
-	err := rootCmd.Execute()
+	command, err := rootCmd.ExecuteC()
 
 	// Log analytics once (handles both success and failure)
-	logAnalytics(err)
+	if command != doctorCmd {
+		logAnalytics(err)
+	}
 
 	if err != nil {
 		args := os.Args[1:]

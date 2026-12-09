@@ -157,11 +157,11 @@ func doctorSync(baseDir string) []doctorCheck {
 		add("Auth config", "fail", "not logged in; run td auth login")
 	}
 	serverURL := syncconfig.GetServerURL()
-	apiKey := ""
+	apiKey, deviceID := "", ""
 	if authOK {
-		apiKey = auth.APIKey
+		apiKey, deviceID = auth.APIKey, auth.DeviceID
 	}
-	client := syncclient.New(serverURL, apiKey, "")
+	client := syncclient.New(serverURL, apiKey, deviceID)
 	client.HTTP.Timeout = 5 * time.Second
 	_, err = client.HealthCheck()
 	serverOK := err == nil
