@@ -116,16 +116,36 @@ List issues with filtering, search, sorting, and pagination.
 
 | Param | Default | Description |
 |-------|---------|-------------|
-| `status` | _(all open)_ | Filter by status (repeatable) |
-| `type` | _(all)_ | Filter by type (repeatable) |
-| `priority` | _(all)_ | Filter by priority (repeatable) |
+| `status` | _(all open)_ | Filter by status (repeatable, comma-separated) |
+| `type` | _(all)_ | Filter by type (repeatable, comma-separated) |
+| `priority` | _(all)_ | Filter by priority (repeatable, comma-separated; `0`-`4` aliases) |
+| `labels` | _(none)_ | Require every listed label (repeatable, comma-separated) |
+| `epic` | _(none)_ | Limit to an epic's descendants |
+| `q` | _(empty)_ | TDQ expression evaluated server-side (see below) |
 | `search` | _(empty)_ | Search query |
 | `search_mode` | `auto` | `auto`, `text`, or `tdq` |
 | `include_closed` | `false` | Include closed issues |
-| `sort` | `priority` | Sort by: `priority`, `created`, `updated`, `id` |
+| `sort` | `priority` | Sort by: `priority`, `created`, `updated`, `id`, `title`, `status`, `type`, `points` |
 | `order` | _(depends)_ | `asc` or `desc` (default: `asc` for priority/id, `desc` for created/updated) |
 | `limit` | `200` | Results per page (max `1000`) |
 | `offset` | `0` | Pagination offset |
+
+Parameters are validated strictly: an unknown parameter name (`staus=open`) or
+an invalid value (`status=bogus`, `priority=P9`, `limit=abc`, `offset=-1`,
+`sort=bogus`) returns `400 validation_error` with the offending parameters in
+`error.details.fields`. A filter is never silently dropped.
+
+**TDQ queries.** `q` runs a [TDQ](../query-language.md) expression on the
+server and returns the same list shape and issue objects as any other
+`/v1/issues` call. Like `td query`, the expression decides which issues match,
+so closed issues are included unless the expression or `include_closed=false`
+excludes them. Other filters narrow the result. A malformed expression returns
+`400 validation_error` with TDQ's parse error as `error.message`. `q` cannot be
+combined with `search`.
+
+```bash
+curl -G http://localhost:54321/v1/issues --data-urlencode 'q=type = bug AND priority <= P1'
+```
 
 ```bash
 curl "http://localhost:54321/v1/issues?status=open&type=bug&sort=priority&limit=50"
@@ -185,6 +205,15 @@ curl http://localhost:54321/v1/issues/td-abc123
 
 - `dependencies` -- outgoing edges: issues that `{id}` depends on.
 - `blocked_by` -- incoming edges: issues that depend on `{id}`.
+
+Opt-in includes via `with` (comma-separated, e.g. `?with=reviews,handoffs`):
+
+- `reviews` -- `issue.reviews`, the full review history.
+- `handoffs` -- `data.handoffs`, every handoff for the issue, newest first, in
+  the same shape as `latest_handoff`.
+
+An unknown `with` token or any other query parameter returns
+`400 validation_error`.
 
 ### `POST /v1/issues`
 
