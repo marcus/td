@@ -60,6 +60,11 @@ func (m Model) renderView() string {
 	// Render base view (panels + footer)
 	base := m.renderBaseView()
 
+	if m.TaskAction != nil {
+		content := m.TaskAction.Modal.Render(m.Width, m.Height, m.TaskAction.Mouse)
+		return m.overlayModal(base, content)
+	}
+
 	// Overlay form modal if open
 	if m.FormOpen && m.FormState != nil {
 		form := m.renderFormModal()

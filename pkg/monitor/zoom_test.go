@@ -1,9 +1,10 @@
 package monitor
 
 import (
+	"testing"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/marcus/td/pkg/monitor/keymap"
-	"testing"
 )
 
 func TestPanelZoomAndFocus(t *testing.T) {
@@ -24,14 +25,17 @@ func TestPanelZoomAndFocus(t *testing.T) {
 	if !m.PanelZoomed || m.ZoomedPanel != PanelTaskList || m.PanelBounds[PanelTaskList].H != 37 {
 		t.Fatalf("zoom on: %+v", m.PanelBounds)
 	}
+	if m.panelHeight(PanelTaskList) != 37 || m.panelHeight(PanelCurrentWork) != 0 {
+		t.Fatal("cursor calculations disagree with zoomed layout")
+	}
 	if len(m.VisibleFocusStops()) != 1 || m.DividerBounds != [2]Rect{} {
 		t.Fatal("hidden panels/dividers remain focusable")
 	}
 	if !m.cycleFocusPanel(1) || m.ActivePanel != PanelActivity || m.ZoomedPanel != PanelActivity || m.PanelBounds[PanelActivity].H != 37 {
 		t.Fatalf("zoom did not follow next panel: %+v", m.PanelBounds)
 	}
-	if !m.cycleFocusPanel(-1) || m.ZoomedPanel != PanelTaskList {
-		t.Fatal("reverse cycle did not follow zoom")
+	if !m.SetFocusStop(FocusStopTaskList) || m.ZoomedPanel != PanelTaskList {
+		t.Fatal("direct focus did not follow zoom")
 	}
 	updated, _ = m.executeCommand(command)
 	m = updated.(Model)

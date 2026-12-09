@@ -169,36 +169,11 @@ func loadMonitorApproveInputs(database *db.DB, baseDir, sessionID string, issue 
 // Works from modal view, CurrentWork panel, or TaskList panel
 // Accepts both in_progress and open (ready) issues
 func (m Model) markForReview() (tea.Model, tea.Cmd) {
-	var issueID string
-	var issue *models.Issue
-
-	// Check if a modal is open
-	if modal := m.CurrentModal(); modal != nil && modal.Issue != nil {
-		// If task section is focused, use the highlighted epic task
-		if modal.TaskSectionFocused && len(modal.EpicTasks) > 0 && modal.EpicTasksCursor < len(modal.EpicTasks) {
-			task := modal.EpicTasks[modal.EpicTasksCursor]
-			issueID = task.ID
-			var err error
-			issue, err = m.DB.GetIssue(issueID)
-			if err != nil || issue == nil {
-				return m, nil
-			}
-		} else {
-			issueID = modal.IssueID
-			issue = modal.Issue
-		}
-	} else {
-		// Otherwise, use the selected issue from the active panel
-		issueID = m.SelectedIssueID(m.ActivePanel)
-		if issueID == "" {
-			return m, nil
-		}
-		var err error
-		issue, err = m.DB.GetIssue(issueID)
-		if err != nil || issue == nil {
-			return m, nil
-		}
+	issue := m.selectedTaskIssue()
+	if issue == nil {
+		return m, nil
 	}
+	issueID := issue.ID
 
 	// Validate transition with state machine
 	sm := workflow.DefaultMachine()
@@ -329,36 +304,18 @@ func (m Model) executeDelete() (tea.Model, tea.Cmd) {
 // confirmClose opens confirmation dialog for closing selected issue
 // Works from both main panel selection and modal view
 func (m Model) confirmClose() (tea.Model, tea.Cmd) {
-	var issueID string
 	var issue *models.Issue
-
-	// Check if a modal is open
-	if modal := m.CurrentModal(); modal != nil && modal.Issue != nil {
-		// If task section is focused, use the highlighted epic task
-		if modal.TaskSectionFocused && len(modal.EpicTasks) > 0 && modal.EpicTasksCursor < len(modal.EpicTasks) {
-			task := modal.EpicTasks[modal.EpicTasksCursor]
-			issueID = task.ID
-			var err error
-			issue, err = m.DB.GetIssue(issueID)
-			if err != nil || issue == nil {
-				return m, nil
-			}
-		} else {
-			issueID = modal.IssueID
-			issue = modal.Issue
-		}
+	// Opening a prompt only needs the displayed issue. The executor reloads it
+	// before writing; menu actions always use their pinned target.
+	if entry := m.CurrentModal(); m.TaskAction == nil && entry != nil && !entry.TaskSectionFocused {
+		issue = entry.Issue
 	} else {
-		// Otherwise, use the selected issue from the panel
-		issueID = m.SelectedIssueID(m.ActivePanel)
-		if issueID == "" {
-			return m, nil
-		}
-		var err error
-		issue, err = m.DB.GetIssue(issueID)
-		if err != nil || issue == nil {
-			return m, nil
-		}
+		issue = m.selectedTaskIssue()
 	}
+	if issue == nil {
+		return m, nil
+	}
+	issueID := issue.ID
 
 	// Can't close already-closed issues
 	if issue.Status == models.StatusClosed {
@@ -490,18 +447,8 @@ func (m Model) executeCloseWithReason() (tea.Model, tea.Cmd) {
 // reviewer_session / reviewed_at fields are preserved and closed_by_session is
 // stamped to the caller.
 func (m Model) approveIssue() (tea.Model, tea.Cmd) {
-	// Must be in Task List panel
-	if m.ActivePanel != PanelTaskList {
-		return m, nil
-	}
-
-	issueID := m.SelectedIssueID(m.ActivePanel)
-	if issueID == "" {
-		return m, nil
-	}
-
-	issue, err := m.DB.GetIssue(issueID)
-	if err != nil || issue == nil {
+	issue := m.selectedTaskIssue()
+	if issue == nil {
 		return m, nil
 	}
 
@@ -702,36 +649,11 @@ func (m Model) logReviewSecurityEvent(issueID string, selfReview bool, attribute
 
 // reopenIssue reopens a closed issue
 func (m Model) reopenIssue() (tea.Model, tea.Cmd) {
-	var issueID string
-	var issue *models.Issue
-
-	// Check if a modal is open
-	if modal := m.CurrentModal(); modal != nil && modal.Issue != nil {
-		// If task section is focused, use the highlighted epic task
-		if modal.TaskSectionFocused && len(modal.EpicTasks) > 0 && modal.EpicTasksCursor < len(modal.EpicTasks) {
-			task := modal.EpicTasks[modal.EpicTasksCursor]
-			issueID = task.ID
-			var err error
-			issue, err = m.DB.GetIssue(issueID)
-			if err != nil || issue == nil {
-				return m, nil
-			}
-		} else {
-			issueID = modal.IssueID
-			issue = modal.Issue
-		}
-	} else {
-		// Otherwise, use the selected issue from the panel
-		issueID = m.SelectedIssueID(m.ActivePanel)
-		if issueID == "" {
-			return m, nil
-		}
-		var err error
-		issue, err = m.DB.GetIssue(issueID)
-		if err != nil || issue == nil {
-			return m, nil
-		}
+	issue := m.selectedTaskIssue()
+	if issue == nil {
+		return m, nil
 	}
+	issueID := issue.ID
 
 	// Validate transition with state machine
 	sm := workflow.DefaultMachine()
@@ -842,15 +764,7 @@ func (m Model) copyCurrentIssueToClipboard() (tea.Model, tea.Cmd) {
 // copyIssueIDToClipboard copies just the issue ID to clipboard
 // Works from modal view or list views
 func (m Model) copyIssueIDToClipboard() (tea.Model, tea.Cmd) {
-	var issueID string
-
-	// Check if modal is open first - use that issue
-	if modal := m.CurrentModal(); modal != nil && modal.Issue != nil {
-		issueID = modal.Issue.ID
-	} else {
-		// Otherwise get the issue ID from the selected row in the active panel
-		issueID = m.SelectedIssueID(m.ActivePanel)
-	}
+	issueID := m.taskActionIssueID()
 
 	if issueID == "" {
 		return m, nil

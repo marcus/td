@@ -865,6 +865,24 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 	}
 
+	if m.TaskAction != nil {
+		if !m.TaskAction.Reject && isLeftClick {
+			region := m.TaskAction.Mouse.HitMap.Test(mouseEvent.X, mouseEvent.Y)
+			if region != nil && region.ID == "actions" {
+				index := mouseEvent.Y - region.Rect.Y
+				if index >= 0 && index < len(m.TaskAction.Items) {
+					m.TaskAction.Cursor = index
+					return m.handleTaskAction(m.TaskAction.Items[index].ID)
+				}
+			}
+		}
+		action := m.TaskAction.Modal.HandleMouse(msg, m.TaskAction.Mouse)
+		if action != "" {
+			return m.handleTaskAction(action)
+		}
+		return m, nil
+	}
+
 	// Handle mouse wheel scroll in modals/overlays
 	if wheelDelta != 0 {
 		// Route scroll to help modal
@@ -1142,7 +1160,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Ignore other mouse events when modals/overlays are open
-	if m.ModalOpen() || m.ActivityDetailOpen || m.StatsOpen || m.HandoffsOpen || m.ConfirmOpen || m.CloseConfirmOpen || m.SelfReviewConfirmOpen || m.RecordReviewOpen || m.FormOpen || m.BoardPickerOpen || m.BoardEditorOpen || m.HelpOpen || m.ShowTDQHelp || m.GettingStartedOpen || m.SyncPromptOpen {
+	if m.TaskAction != nil || m.ModalOpen() || m.ActivityDetailOpen || m.StatsOpen || m.HandoffsOpen || m.ConfirmOpen || m.CloseConfirmOpen || m.SelfReviewConfirmOpen || m.RecordReviewOpen || m.FormOpen || m.BoardPickerOpen || m.BoardEditorOpen || m.HelpOpen || m.ShowTDQHelp || m.GettingStartedOpen || m.SyncPromptOpen {
 		return m, nil
 	}
 
@@ -1489,8 +1507,7 @@ func (m Model) handleMouseClick(x, y int) (tea.Model, tea.Cmd) {
 
 	// Click on panel: activate it
 	if m.ActivePanel != panel {
-		m.ActivePanel = panel
-		m.clampCursor(panel)
+		m.setFocusPanel(panel)
 		m.ScrollIndependent[panel] = false
 		m.ensureCursorVisible(panel)
 	}

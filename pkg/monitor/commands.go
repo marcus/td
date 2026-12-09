@@ -23,6 +23,9 @@ import (
 
 // currentContext returns the keymap context based on current UI state
 func (m Model) currentContext() keymap.Context {
+	if m.TaskAction != nil {
+		return keymap.ContextTaskAction
+	}
 	if m.SyncPromptOpen {
 		return keymap.ContextSyncPrompt
 	}
@@ -313,6 +316,13 @@ func (m Model) handleFormUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	ctx := m.currentContext()
 	key := msg.String()
+	if m.TaskAction != nil {
+		action, cmd := m.TaskAction.Modal.HandleKey(msg)
+		if action != "" {
+			return m.handleTaskAction(action)
+		}
+		return m, cmd
+	}
 
 	// Sync Prompt modal: let declarative modal handle keys first
 	if m.SyncPromptOpen && m.SyncPromptModal != nil {
@@ -1269,9 +1279,16 @@ func (m Model) executeCommand(cmd keymap.Command) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 
+	case keymap.CmdTaskActions:
+		return m.openTaskActions()
+	case keymap.CmdRejectIssue:
+		return m.openRejectPrompt()
+	case keymap.CmdStartIssue, keymap.CmdBlockIssue, keymap.CmdUnblockIssue:
+		return m.changeTaskStatus(cmd)
+
 	case keymap.CmdMarkForReview:
 		// Mark for review works from modal, TaskList, or CurrentWork panel
-		if m.ModalOpen() {
+		if m.TaskAction != nil || m.ModalOpen() {
 			return m.markForReview()
 		}
 		if m.ActivePanel == PanelCurrentWork || m.ActivePanel == PanelTaskList {
@@ -1280,7 +1297,7 @@ func (m Model) executeCommand(cmd keymap.Command) (tea.Model, tea.Cmd) {
 		return m, m.fetchData()
 
 	case keymap.CmdApprove:
-		if m.ActivePanel == PanelTaskList {
+		if m.TaskAction != nil || m.ModalOpen() || m.ActivePanel == PanelTaskList {
 			return m.approveIssue()
 		}
 		return m, nil
@@ -1307,7 +1324,7 @@ func (m Model) executeCommand(cmd keymap.Command) (tea.Model, tea.Cmd) {
 		m.SearchInput.Blur()
 		m.updatePanelBounds() // Recalc bounds after search bar closes
 		// Focus TaskList panel with cursor on first result
-		m.ActivePanel = PanelTaskList
+		m.setFocusPanel(PanelTaskList)
 		m.Cursor[PanelTaskList] = 0
 		m.ScrollOffset[PanelTaskList] = 0
 		return m, m.saveFilterState()
@@ -1624,7 +1641,7 @@ func (m Model) selectBoard() (Model, tea.Cmd) {
 
 	board := m.AllBoards[m.BoardPickerCursor]
 	m.TaskListMode = TaskListModeBoard
-	m.ActivePanel = PanelTaskList // Focus the Task List panel
+	m.setFocusPanel(PanelTaskList) // Focus the Task List panel
 	m.BoardMode.Board = &board
 	m.BoardMode.Cursor = 0
 	m.BoardMode.ScrollOffset = 0

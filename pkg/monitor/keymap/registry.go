@@ -14,6 +14,7 @@ const sequenceTimeout = 500 * time.Millisecond
 type Context string
 
 const (
+	ContextTaskAction        Context = "task-action"
 	ContextGlobal            Context = "global"
 	ContextMain              Context = "main"
 	ContextModal             Context = "modal"
@@ -68,6 +69,12 @@ const (
 	CmdClose        Command = "close"
 	CmdNavigatePrev Command = "navigate-prev"
 	CmdNavigateNext Command = "navigate-next"
+
+	CmdTaskActions  Command = "task-actions"
+	CmdStartIssue   Command = "start-issue"
+	CmdBlockIssue   Command = "block-issue"
+	CmdUnblockIssue Command = "unblock-issue"
+	CmdRejectIssue  Command = "reject-issue"
 
 	// Action commands
 	CmdOpenDetails   Command = "open-details"

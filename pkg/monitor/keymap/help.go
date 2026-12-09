@@ -30,6 +30,7 @@ func (r *Registry) GenerateHelp() string {
 	sb.WriteString("\nNAVIGATION:\n")
 	navBindings := []HelpBinding{
 		{Keys: "Tab / Shift+Tab", Description: "Switch between panels"},
+		{Keys: "z", Description: "Zoom active panel / restore layout (zoom follows panel switches)"},
 		{Keys: "↑ / ↓ / j / k", Description: "Move cursor"},
 		{Keys: "Ctrl+d / Ctrl+u", Description: "Half page down/up"},
 		{Keys: "Ctrl+f / Ctrl+b", Description: "Full page down/up"},
@@ -105,6 +106,8 @@ func (r *Registry) GenerateHelp() string {
 
 	sb.WriteString("\nACTIONS:\n")
 	actionBindings := []HelpBinding{
+		{Keys: ".", Description: "Task action menu and quick status (also in details and boards)"},
+		{Keys: "!", Description: "Reject reviewed work with a reason; return to open"},
 		{Keys: "r", Description: "Mark for review (Current Work) / Refresh"},
 		{Keys: "a", Description: "Approve issue (review + close, or close using recorded approval)"},
 		{Keys: "V", Description: "Record approval review without closing (delegated mode)"},
@@ -125,6 +128,7 @@ func (r *Registry) GenerateHelp() string {
 	reviewBucketLines := []HelpBinding{
 		{Keys: "Reviewable", Description: "You can review these (independent session, no active approval)"},
 		{Keys: "Ready to Close", Description: "Approval already recorded; ready for delegated close"},
+		{Keys: "Needs Rework", Description: "Rejected open or in-progress issues awaiting resubmission"},
 		{Keys: "Pending Review", Description: "Your implementations waiting on someone else to review"},
 		{Keys: "Pending Other", Description: "Someone else's work waiting on a reviewer who is not you"},
 	}
@@ -304,18 +308,18 @@ func (r *Registry) GenerateTDQHelp() string {
 // FooterHelp generates a compact help string for the footer
 func (r *Registry) FooterHelp() string {
 	// Grouped: actions | view controls | search/nav
-	return "n:new e:edit x:del a:approve r:review V:record  S:sort T:type c:closed b:boards  /:search s:stats z:zoom tab:panel ?:help"
+	return ".:actions !:reject n:new e:edit x:del a:approve r:review V:record  S:sort T:type c:closed b:boards  /:search s:stats z:zoom tab:panel ?:help"
 }
 
 // BoardFooterHelp generates help text for board mode footer
 func (r *Registry) BoardFooterHelp() string {
 	// Board-specific: v:view toggles swimlanes/backlog, F:filter cycles status
-	return "n:new e:edit x:del a:approve  v:view S:sort T:type F:filter c:closed b:boards  /:search s:stats z:zoom tab:panel ?:help"
+	return ".:actions !:reject n:new e:edit x:del a:approve  v:view S:sort T:type F:filter c:closed b:boards  /:search s:stats z:zoom tab:panel ?:help"
 }
 
 // ModalFooterHelp generates help text for the modal footer
 func (r *Registry) ModalFooterHelp() string {
-	return "↑↓:scroll  ←→:prev/next  y:copy  esc:close  r:refresh"
+	return ".:actions !:reject  ↑↓:scroll  ←→:prev/next  y:copy  esc:close  r:refresh"
 }
 
 // StatsFooterHelp generates help text for the stats modal footer
@@ -390,6 +394,12 @@ func CommandHelp(cmd Command) string {
 		return "Copy issue ID to clipboard"
 	case CmdFormOpenEditor:
 		return "Open form field in external editor"
+	case CmdTaskActions:
+		return "Task actions and quick status picker"
+	case CmdRejectIssue:
+		return "Reject reviewed work with a reason"
+	case CmdTogglePanelZoom:
+		return "Toggle panel zoom"
 	case CmdCloseIssue:
 		return "Close the selected issue"
 	case CmdReopenIssue:
@@ -485,6 +495,7 @@ func AllCommands() []Command {
 		CmdScrollDown, CmdScrollUp, CmdSelect, CmdBack, CmdClose,
 		CmdNavigatePrev, CmdNavigateNext,
 		CmdOpenDetails, CmdOpenStats, CmdOpenHandoffs, CmdSearch, CmdToggleClosed, CmdCycleSortMode, CmdCycleTypeFilter,
+		CmdTaskActions, CmdStartIssue, CmdBlockIssue, CmdUnblockIssue, CmdRejectIssue, CmdTogglePanelZoom,
 		CmdMarkForReview, CmdApprove, CmdRecordReview, CmdDelete, CmdConfirm, CmdCancel,
 		CmdSearchConfirm, CmdSearchCancel, CmdSearchClear, CmdSearchBackspace, CmdSearchInput,
 		CmdFocusTaskSection, CmdOpenEpicTask, CmdOpenParentEpic, CmdCopyToClipboard, CmdCopyIDToClipboard,

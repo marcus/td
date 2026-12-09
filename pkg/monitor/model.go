@@ -66,6 +66,9 @@ type Model struct {
 	TaskListRows    []TaskListRow // Flattened task list for selection
 	CurrentWorkRows []string      // Issue IDs for current work panel (focused + in-progress)
 
+	// Task action menu or rejection reason prompt
+	TaskAction *taskActionState
+
 	// Modal stack for stacking modals (empty = no modal open)
 	ModalStack []ModalEntry
 
@@ -671,6 +674,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	}
 
+	if m.TaskAction != nil {
+		if _, isKey := msg.(tea.KeyMsg); !isKey {
+			if _, isMouse := msg.(tea.MouseMsg); !isMouse {
+				_, cmd := m.TaskAction.Modal.HandleMsg(msg)
+				if cmd != nil {
+					return m, cmd
+				}
+			}
+		}
+	}
+
 	// Form mode: forward all messages to huh form first
 	if m.FormOpen && m.FormState != nil && m.FormState.Form != nil {
 		return m.handleFormUpdate(msg)
@@ -1060,7 +1074,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case RestoreLastBoardMsg:
 		if msg.Board != nil {
 			m.TaskListMode = TaskListModeBoard
-			m.ActivePanel = PanelTaskList // Focus the Task List panel
+			m.setFocusPanel(PanelTaskList) // Focus the Task List panel
 			m.BoardMode.Board = msg.Board
 			m.BoardMode.Cursor = 0
 			m.BoardMode.ScrollOffset = 0
