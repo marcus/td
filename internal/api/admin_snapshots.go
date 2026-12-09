@@ -195,6 +195,13 @@ func (s *Server) handleAdminSnapshotQuery(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	release, err := acquireSnapshotRedactionLock(s.config.ProjectDataDir, projectID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "snapshot_busy", "snapshot maintenance busy; retry shortly")
+		return
+	}
+	defer release()
+
 	var headSeq int64
 	if err := eventsDB.QueryRow(`SELECT COALESCE(MAX(server_seq), 0) FROM events`).Scan(&headSeq); err != nil {
 		slog.Error("snapshot query: head seq", "err", err)

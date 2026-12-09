@@ -21,6 +21,10 @@ func runAdmin(args []string) {
 	}
 
 	switch args[0] {
+	case "redact":
+		runAdminRedact(args[1:])
+	case "redact-scan":
+		runAdminRedactScan(args[1:])
 	case "create-user":
 		runAdminCreateUser(args[1:])
 	case "approve-login":
@@ -44,6 +48,8 @@ func printAdminUsage() {
 	fmt.Fprintln(os.Stderr, `Usage: td-sync admin <command> [flags]
 
 Commands:
+  redact        Purge one entity from event history (host access only)
+  redact-scan   Scan JSON/JSONB event history without revealing values
   create-user   Create a user (idempotent)
   approve-login Approve a pending td auth login without email
   grant         Grant admin privileges to a user
