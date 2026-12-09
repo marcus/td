@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/marcus/td/internal/models"
 )
 
@@ -34,7 +35,17 @@ var (
 // render applies style to s for printing on stdout. Color is dropped when
 // stdout is not a terminal or NO_COLOR is set.
 func render(style lipgloss.Style, s string) string {
-	return lipgloss.Sprint(style.Render(s))
+	return lipgloss.Sprint(renderStyle(style, s))
+}
+
+func renderStyle(style lipgloss.Style, s string) string {
+	rendered := style.Render(s)
+	// NO_COLOR accepts any non-empty value, including values that are not
+	// booleans. The colorprofile dependency only recognizes boolean values.
+	if os.Getenv("NO_COLOR") != "" {
+		return ansi.Strip(rendered)
+	}
+	return rendered
 }
 
 // OutputMode determines output format
@@ -77,7 +88,7 @@ func Success(format string, args ...interface{}) {
 // to stdout leaves a --json caller with unparseable output. A terminal user
 // sees no difference: stderr is unbuffered and interleaved on a tty.
 func Error(format string, args ...interface{}) {
-	_, _ = lipgloss.Fprintln(os.Stderr, errorStyle.Render("ERROR: "+fmt.Sprintf(format, args...)))
+	_, _ = lipgloss.Fprintln(os.Stderr, renderStyle(errorStyle, "ERROR: "+fmt.Sprintf(format, args...)))
 }
 
 // Warning prints a warning message to stderr, for the same reason as Error: a
@@ -86,7 +97,7 @@ func Error(format string, args ...interface{}) {
 // WarningErr existed; now that Warning itself is safe, WarningErr is gone and
 // its call sites use Warning.)
 func Warning(format string, args ...interface{}) {
-	_, _ = lipgloss.Fprintln(os.Stderr, warningStyle.Render("Warning: "+fmt.Sprintf(format, args...)))
+	_, _ = lipgloss.Fprintln(os.Stderr, renderStyle(warningStyle, "Warning: "+fmt.Sprintf(format, args...)))
 }
 
 // Info prints an info message to stdout. Unlike Error and Warning, Info's

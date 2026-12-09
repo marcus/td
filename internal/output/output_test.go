@@ -1078,3 +1078,20 @@ func TestDescriptionSanitizedAtBoundaryNotInRenderer(t *testing.T) {
 		t.Errorf("multi-line description should render unchanged:\n%s", got)
 	}
 }
+
+func TestNoColorAcceptsAnyNonEmptyValue(t *testing.T) {
+	saved := lipgloss.Writer.Profile
+	lipgloss.Writer.Profile = colorprofile.TrueColor
+	t.Cleanup(func() { lipgloss.Writer.Profile = saved })
+	for _, value := range []string{"1", "yes", "please", "0"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("NO_COLOR", value)
+			if got := FormatStatus(models.StatusOpen); got != "[open]" {
+				t.Fatalf("colored status: %q", got)
+			}
+			if got := renderStyle(errorStyle, "ERROR: failure"); got != "ERROR: failure" {
+				t.Fatalf("colored diagnostic: %q", got)
+			}
+		})
+	}
+}
