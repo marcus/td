@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,16 +15,21 @@ import (
 type AgentType string
 
 const (
-	AgentClaudeCode AgentType = "claude-code"
-	AgentCursor     AgentType = "cursor"
-	AgentCodex      AgentType = "codex"
-	AgentWindsurf   AgentType = "windsurf"
-	AgentZed        AgentType = "zed"
-	AgentAider      AgentType = "aider"
-	AgentCopilot    AgentType = "copilot"
-	AgentGemini     AgentType = "gemini"
-	AgentUnknown    AgentType = "unknown"
-	AgentTerminal   AgentType = "terminal"
+	AgentClaudeCode  AgentType = "claude-code"
+	AgentCursor      AgentType = "cursor"
+	AgentCodex       AgentType = "codex"
+	AgentWindsurf    AgentType = "windsurf"
+	AgentZed         AgentType = "zed"
+	AgentAider       AgentType = "aider"
+	AgentCopilot     AgentType = "copilot"
+	AgentGemini      AgentType = "gemini"
+	AgentAntigravity AgentType = "antigravity"
+	AgentOpenCode    AgentType = "opencode"
+	AgentAmp         AgentType = "amp"
+	AgentPi          AgentType = "pi"
+	AgentClaraUI     AgentType = "clara-ui"
+	AgentUnknown     AgentType = "unknown"
+	AgentTerminal    AgentType = "terminal"
 )
 
 // AgentFingerprint identifies a specific agent session
@@ -60,16 +67,104 @@ func sanitizeForFilename(s string) string {
 	return result
 }
 
-// agentPatterns maps process name substrings to agent types
+// agentPatterns maps process name substrings to agent types. Patterns are
+// tried longest first so the match is deterministic.
 var agentPatterns = map[string]AgentType{
-	"claude":   AgentClaudeCode,
-	"cursor":   AgentCursor,
-	"codex":    AgentCodex,
-	"windsurf": AgentWindsurf,
-	"zed":      AgentZed,
-	"aider":    AgentAider,
-	"copilot":  AgentCopilot,
-	"gemini":   AgentGemini,
+	"claude":      AgentClaudeCode,
+	"cursor":      AgentCursor,
+	"codex":       AgentCodex,
+	"windsurf":    AgentWindsurf,
+	"zed":         AgentZed,
+	"aider":       AgentAider,
+	"copilot":     AgentCopilot,
+	"gemini":      AgentGemini,
+	"antigravity": AgentAntigravity,
+	"opencode":    AgentOpenCode,
+	"clara-ui":    AgentClaraUI,
+}
+
+// agentExactNames maps process basenames that are too short to match as
+// substrings ("pi" is inside "pip", "amp" inside "camp") to agent types.
+var agentExactNames = map[string]AgentType{
+	"agy": AgentAntigravity,
+	"amp": AgentAmp,
+	"pi":  AgentPi,
+}
+
+// agentAliases normalizes TD_AGENT values to agent types.
+var agentAliases = map[string]AgentType{
+	"claude":      AgentClaudeCode,
+	"claude-code": AgentClaudeCode,
+	"cursor":      AgentCursor,
+	"codex":       AgentCodex,
+	"windsurf":    AgentWindsurf,
+	"zed":         AgentZed,
+	"aider":       AgentAider,
+	"copilot":     AgentCopilot,
+	"gemini":      AgentGemini,
+	"antigravity": AgentAntigravity,
+	"agy":         AgentAntigravity,
+	"opencode":    AgentOpenCode,
+	"amp":         AgentAmp,
+	"pi":          AgentPi,
+	"clara-ui":    AgentClaraUI,
+	"clara":       AgentClaraUI,
+}
+
+var sortedAgentPatterns = func() []string {
+	keys := make([]string, 0, len(agentPatterns))
+	for k := range agentPatterns {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}()
+
+// matchAgentProcess classifies one process name (ps comm, which may be a
+// full path). It returns AgentUnknown when nothing matches.
+func matchAgentProcess(name string) AgentType {
+	base := strings.ToLower(filepath.Base(strings.TrimSpace(name)))
+	if t, ok := agentExactNames[base]; ok {
+		return t
+	}
+	nameLower := strings.ToLower(name)
+	for _, pattern := range sortedAgentPatterns {
+		if strings.Contains(nameLower, pattern) {
+			return agentPatterns[pattern]
+		}
+	}
+	return AgentUnknown
+}
+
+// agentTypeFromTDAgent normalizes an explicit TD_AGENT value. Unknown values
+// are kept (sanitized) so new harnesses work before td learns their names.
+func agentTypeFromTDAgent(v string) AgentType {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return ""
+	}
+	if t, ok := agentAliases[v]; ok {
+		return t
+	}
+	return AgentType(sanitizeForFilename(v))
+}
+
+// harnessEnvHint returns the agent type advertised by a harness through its
+// environment, for harnesses that run as a generic process (node, bun) the
+// ancestry walk cannot name.
+func harnessEnvHint() AgentType {
+	if os.Getenv("CLARA_UI_AGENT") != "" {
+		return AgentClaraUI
+	}
+	if os.Getenv("OPENCODE") != "" {
+		return AgentOpenCode
+	}
+	return ""
 }
 
 // Cache the expensive process tree walk (won't change during process lifetime)
@@ -86,25 +181,45 @@ func GetAgentFingerprint() AgentFingerprint {
 		return AgentFingerprint{Type: AgentType("explicit"), PID: 0, ExplicitID: id}
 	}
 
-	// Priority 2: Agent-provided session IDs (cheap env check)
+	// Priority 2: Explicit agent type. The PID comes from the ancestry walk
+	// when it finds an agent, so the session key stays stable across
+	// commands; otherwise it is 0.
+	if t := agentTypeFromTDAgent(os.Getenv("TD_AGENT")); t != "" {
+		return AgentFingerprint{Type: t, PID: ancestorAgent().PID}
+	}
+
+	// Priority 3: Agent-provided session IDs (cheap env check)
 	if os.Getenv("CURSOR_AGENT") != "" {
 		return AgentFingerprint{Type: AgentCursor, PID: os.Getppid()}
 	}
 
-	// Priority 3: Walk process ancestry (expensive, cached)
-	cachedAncestorOnce.Do(func() {
-		cachedAncestor = detectAgentAncestor()
-	})
-	if cachedAncestor.Type != AgentUnknown {
-		return cachedAncestor
+	// Priority 4: Walk process ancestry (expensive, cached). The nearest
+	// named agent process wins, so a harness running under clara-ui is still
+	// identified by its own name.
+	if a := ancestorAgent(); a.Type != AgentUnknown {
+		return a
 	}
 
-	// Priority 4: Terminal session detection (cheap env check)
+	// Priority 5: Harness environment hints for harnesses that run as a
+	// generic process the ancestry walk cannot name.
+	if t := harnessEnvHint(); t != "" {
+		return AgentFingerprint{Type: t, PID: 0}
+	}
+
+	// Priority 6: Terminal session detection (cheap env check)
 	if getTerminalSessionID() != "" {
 		return AgentFingerprint{Type: AgentTerminal, PID: 0}
 	}
 
 	return AgentFingerprint{Type: AgentUnknown, PID: 0}
+}
+
+// ancestorAgent returns the cached result of the process ancestry walk.
+func ancestorAgent() AgentFingerprint {
+	cachedAncestorOnce.Do(func() {
+		cachedAncestor = detectAgentAncestor()
+	})
+	return cachedAncestor
 }
 
 // detectAgentAncestor walks up the process tree looking for known agent processes
@@ -117,11 +232,8 @@ func detectAgentAncestor() AgentFingerprint {
 			break
 		}
 
-		nameLower := strings.ToLower(name)
-		for pattern, agentType := range agentPatterns {
-			if strings.Contains(nameLower, pattern) {
-				return AgentFingerprint{Type: agentType, PID: pid}
-			}
+		if agentType := matchAgentProcess(name); agentType != AgentUnknown {
+			return AgentFingerprint{Type: agentType, PID: pid}
 		}
 
 		if ppid <= 1 {
