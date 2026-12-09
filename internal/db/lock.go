@@ -152,3 +152,13 @@ func (l *writeLocker) readHolder() string {
 // tryLock and unlock are implemented in platform-specific files:
 // - lock_unix.go for Unix systems (flock)
 // - lock_windows.go for Windows (LockFileEx)
+
+// AcquireFileLock shares the adapter's process-safe lock with maintenance tools.
+// The containing directory must already exist. Release is safe to defer.
+func AcquireFileLock(path string, timeout time.Duration) (func(), error) {
+	locker := &writeLocker{lockPath: path}
+	if err := locker.acquire(timeout); err != nil {
+		return nil, err
+	}
+	return func() { _ = locker.release() }, nil
+}

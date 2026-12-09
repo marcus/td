@@ -761,3 +761,18 @@ On `SIGINT` or `SIGTERM`:
 - Request bodies capped at 10 MB
 - All database inputs are parameterized (no SQL injection)
 - Auth endpoints are rate-limited by IP to prevent brute force
+
+
+## Purging exposed event history
+
+Rotate credentials first, then run `td redact` on a client and sync the convergent
+replacement to peers. On the server host, use `td-sync admin redact-scan` to inspect
+credential shapes and `td-sync admin redact --project <id> --entity <id> --reason
+<text> --dry-run --json` to inspect affected sequences and recorded peer cursors.
+Run the same command with `--confirm` to purge history, materialized state, and
+cached snapshots. No HTTP endpoint can rewrite history. Commands wait for live
+readers and report cleanup failures with rerun instructions; do not stop sessions
+or change the SQLite journal mode.
+
+See [the redaction runbook](guides/redacting-secrets.md) for flags, JSONB controls,
+rotation manifests, lock behavior, and the complete recovery sequence.

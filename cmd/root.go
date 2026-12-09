@@ -88,6 +88,14 @@ func Execute() {
 	logAnalytics(err)
 
 	if err != nil {
+		if errors.Is(err, db.ErrRedactNotFound) {
+			if jsonErrorRequested() {
+				emitTopLevelJSONError(err)
+			} else {
+				fmt.Fprintln(os.Stderr, "Error: redaction target not found")
+			}
+			os.Exit(2)
+		}
 		args := os.Args[1:]
 
 		// Some commands report their failure fully through their own output

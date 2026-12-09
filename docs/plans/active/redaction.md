@@ -1,6 +1,6 @@
 # Plan: supported redaction for td (client + sync server)
 
-Status: proposed
+Status: implemented on feat/v072-redaction (verification in progress)
 Related: `td-ce7864` (this plan supersedes and expands it), `td-a11682` (ingress scrubbing — the
 prevention half, tracked separately)
 Motivating incident: `td-1983cb` (sidecar), 2026-08-09
@@ -241,3 +241,24 @@ against the local DB.
   It does **not** carry the audit record; that is written locally by whichever node performs the
   redaction.
 - `td-sync admin redact` writes its audit record to the server host only.
+
+
+## Implementation notes
+
+The core ships as a store-free scanner plus a small SQLite redaction adapter.
+Additive `redaction_fields` and local audit tables are created on first use, with
+no SchemaVersion bump. All text ingress commands have `--allow-secrets` for
+intentional fixtures; diagnostic copies remain scrubbed. Masks protect replay,
+undo, stale local issue writers, and same-batch diagnostic results. JSON scans
+work on decoded strings, including JSON-encoded handoff lists, and validate a
+JSONB control with both token and quoted environment shapes.
+
+Local peer exposure is explicitly unknown because clients do not store server
+cursors. Host purge reports authoritative recorded cursors. Local `--all-projects`
+is bounded to directories beneath the work directory, since td has no local
+project registry. Snapshot publication and purge share a process lock so an
+in-flight build cannot republish a stale cache after cleanup. Sidecar cleanup
+precedes commit so a failed cleanup keeps the original retry source available.
+
+Recovery and operational limitations are in
+[the runbook](../../guides/redacting-secrets.md).

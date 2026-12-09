@@ -82,6 +82,11 @@ func adminRedact(args []string, out, errOut io.Writer) error {
 	report := preview
 	if !*dryRun {
 		report, err = api.RedactServerHistory(*dataDir, opts)
+
+		if err != nil {
+			return err
+		}
+		exposure, err = store.RedactionExposure(*project, report.FirstSeq)
 		if err != nil {
 			return err
 		}

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/marcus/td/internal/redact"
 )
 
 var validColumnName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -296,6 +298,26 @@ func applyEventWithPrevious(tx *sql.Tx, event Event, validator EntityValidator, 
 	event.Payload = scrubLocalOnlySyncPayload(event.EntityType, event.Payload)
 	previousData = scrubLocalOnlySyncPayload(event.EntityType, previousData)
 
+	if event.ActionType == "redact" {
+		var req redact.Request
+		if err := json.Unmarshal(event.Payload, &req); err != nil {
+			return applyResult{}, fmt.Errorf("invalid redact payload")
+		}
+		if req.EntityType != event.EntityType || req.EntityID != event.EntityID {
+			return applyResult{}, fmt.Errorf("redact target mismatch")
+		}
+		_, err := redact.Apply(tx, req)
+		return applyResult{}, err
+	}
+	var err error
+	event.Payload, _, err = redact.Enforce(tx, event.EntityType, event.EntityID, event.Payload)
+	if err != nil {
+		return applyResult{}, err
+	}
+	previousData, _, err = redact.Enforce(tx, event.EntityType, event.EntityID, previousData)
+	if err != nil {
+		return applyResult{}, err
+	}
 	switch event.ActionType {
 	case "create", "update":
 		// Check for dependency cycles before creating issue_dependencies

@@ -85,6 +85,14 @@ func runGatedSyncMutationHook(cmd *cobra.Command) {
 // resolved name (its parent's, for a subcommand) and its full path below the
 // root, such as "comments add". Without a registered check, every command counts.
 func isMutatingInvocation(cmd *cobra.Command) bool {
+	if cmd.Name() == "redact" {
+		dry, _ := cmd.Flags().GetBool("dry-run")
+		return !dry
+	}
+	if cmd.Parent() != nil && cmd.Parent().Name() == "redact" {
+		return false
+	}
+
 	isMutating := syncFeatureHooks.IsMutatingCommand
 	if isMutating == nil {
 		return true

@@ -41,7 +41,7 @@ func scanHistory(q historyQuerier) ([]HistoryFinding, error) {
 		if err := rows.Scan(&f.ServerSeq, &f.EntityType, &f.EntityID, &payload); err != nil {
 			return nil, fmt.Errorf("read event: %w", err)
 		}
-		f.Matches = redact.Find(payload)
+		f.Matches = redact.FindJSON(payload)
 		if len(f.Matches) != 0 {
 			out = append(out, f)
 		}
@@ -60,12 +60,12 @@ func ScanRedactionHistory(events *sql.DB) ([]HistoryFinding, error) {
 		return nil, fmt.Errorf("scanner unreliable: control database: %w", err)
 	}
 	defer func() { _ = control.Close() }()
-	_, err = control.Exec(`CREATE TABLE events(server_seq INTEGER, entity_type TEXT, entity_id TEXT, payload BLOB); INSERT INTO events VALUES(1, 'logs', 'control', jsonb(?))`, `{"new_data":{"message":"ghp_abcdefghijklmnopqrstuvwxyz0123456789AB"}}`)
+	_, err = control.Exec(`CREATE TABLE events(server_seq INTEGER, entity_type TEXT, entity_id TEXT, payload BLOB); INSERT INTO events VALUES(1, 'logs', 'control', jsonb(?))`, `{"new_data":{"message":"ghp_abcdefghijklmnopqrstuvwxyz0123456789AB", "quoted":"PASSWORD=\"hunter22\""}}`)
 	if err != nil {
 		return nil, fmt.Errorf("scanner unreliable: JSONB control: %w", err)
 	}
 	found, err := scanHistory(control)
-	if err != nil || len(found) != 1 || len(found[0].Matches) == 0 {
+	if err != nil || len(found) != 1 || len(found[0].Matches) != 2 {
 		return nil, errors.New("scanner unreliable: JSONB positive control missed")
 	}
 	return scanHistory(events)
