@@ -263,7 +263,7 @@ func TestAllEntityTypes(t *testing.T) {
 
 func TestAllActionTypes(t *testing.T) {
 	types := AllActionTypes()
-	expected := 5 // Number of action types defined
+	expected := 6 // Number of action types defined
 
 	if len(types) != expected {
 		t.Errorf("AllActionTypes(): expected %d types, got %d", expected, len(types))
@@ -271,7 +271,7 @@ func TestAllActionTypes(t *testing.T) {
 
 	// Verify all constants are present
 	requiredTypes := []ActionType{
-		ActionCreate, ActionUpdate, ActionDelete, ActionSoftDelete, ActionRestore,
+		ActionCreate, ActionUpdate, ActionDelete, ActionSoftDelete, ActionRestore, ActionRedact,
 	}
 
 	for _, at := range requiredTypes {
