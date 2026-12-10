@@ -115,6 +115,7 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 	var oldestIssue models.Issue
 	// NullString for every TEXT DEFAULT '' column — see internal/db/issues.go GetIssue.
 	var description, labels sql.NullString
+	var pointsNull1 sql.NullInt64
 	var closedAt, deletedAt, reviewedAt sql.NullTime
 	var parentID1, acceptance1, sprint1 sql.NullString
 	var implSession1, creatorSession1, reviewerSession1 sql.NullString
@@ -129,13 +130,16 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 		FROM issues WHERE status = ? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1
 	`, models.StatusOpen).Scan(
 		&oldestIssue.ID, &oldestIssue.Title, &description, &oldestIssue.Status, &oldestIssue.Type,
-		&oldestIssue.Priority, &oldestIssue.Points, &labels, &parentID1, &acceptance1, &sprint1,
+		&oldestIssue.Priority, &pointsNull1, &labels, &parentID1, &acceptance1, &sprint1,
 		&implSession1, &creatorSession1, &reviewerSession1, &reviewRequestedBy1, &closedBy1,
 		&oldestIssue.CreatedAt, &oldestIssue.UpdatedAt,
 		&reviewedAt, &closedAt, &deletedAt, &oldestIssue.Minor, &createdBranch1,
 		&deferUntil1, &dueDate1, &oldestIssue.DeferCount,
 	)
 	if err == nil {
+		if pointsNull1.Valid {
+			oldestIssue.Points = int(pointsNull1.Int64)
+		}
 		oldestIssue.Description = description.String
 		if labels.Valid && labels.String != "" {
 			oldestIssue.Labels = strings.Split(labels.String, ",")
@@ -175,6 +179,7 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 	deletedAt = sql.NullTime{}
 	reviewedAt = sql.NullTime{}
 	var parentID2, acceptance2, sprint2 sql.NullString
+	var pointsNull2 sql.NullInt64
 	var implSession2, creatorSession2, reviewerSession2 sql.NullString
 	var reviewRequestedBy2, closedBy2 sql.NullString
 	var createdBranch2 sql.NullString
@@ -187,13 +192,16 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 		FROM issues WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 1
 	`).Scan(
 		&newestIssue.ID, &newestIssue.Title, &description, &newestIssue.Status, &newestIssue.Type,
-		&newestIssue.Priority, &newestIssue.Points, &labels, &parentID2, &acceptance2, &sprint2,
+		&newestIssue.Priority, &pointsNull2, &labels, &parentID2, &acceptance2, &sprint2,
 		&implSession2, &creatorSession2, &reviewerSession2, &reviewRequestedBy2, &closedBy2,
 		&newestIssue.CreatedAt, &newestIssue.UpdatedAt,
 		&reviewedAt, &closedAt, &deletedAt, &newestIssue.Minor, &createdBranch2,
 		&deferUntil2, &dueDate2, &newestIssue.DeferCount,
 	)
 	if err == nil {
+		if pointsNull2.Valid {
+			newestIssue.Points = int(pointsNull2.Int64)
+		}
 		newestIssue.Description = description.String
 		if labels.Valid && labels.String != "" {
 			newestIssue.Labels = strings.Split(labels.String, ",")
@@ -233,6 +241,7 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 	deletedAt = sql.NullTime{}
 	reviewedAt = sql.NullTime{}
 	var parentID3, acceptance3, sprint3 sql.NullString
+	var pointsNull3 sql.NullInt64
 	var implSession3, creatorSession3, reviewerSession3 sql.NullString
 	var reviewRequestedBy3, closedBy3 sql.NullString
 	var createdBranch3 sql.NullString
@@ -246,13 +255,16 @@ func (db *DB) GetExtendedStats() (*models.ExtendedStats, error) {
 		ORDER BY closed_at DESC LIMIT 1
 	`, models.StatusClosed).Scan(
 		&closedIssue.ID, &closedIssue.Title, &description, &closedIssue.Status, &closedIssue.Type,
-		&closedIssue.Priority, &closedIssue.Points, &labels, &parentID3, &acceptance3, &sprint3,
+		&closedIssue.Priority, &pointsNull3, &labels, &parentID3, &acceptance3, &sprint3,
 		&implSession3, &creatorSession3, &reviewerSession3, &reviewRequestedBy3, &closedBy3,
 		&closedIssue.CreatedAt, &closedIssue.UpdatedAt,
 		&reviewedAt, &closedAt, &deletedAt, &closedIssue.Minor, &createdBranch3,
 		&deferUntil3, &dueDate3, &closedIssue.DeferCount,
 	)
 	if err == nil {
+		if pointsNull3.Valid {
+			closedIssue.Points = int(pointsNull3.Int64)
+		}
 		closedIssue.Description = description.String
 		if labels.Valid && labels.String != "" {
 			closedIssue.Labels = strings.Split(labels.String, ",")

@@ -597,6 +597,8 @@ func normalizeFieldsForDB(entityType string, fields map[string]any, textEmptyDef
 		if v == nil {
 			if textEmptyDefaultCols[k] {
 				fields[k] = ""
+			} else if entityType == "issues" && k == "points" {
+				fields[k] = 0
 			}
 			continue
 		}

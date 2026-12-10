@@ -1534,3 +1534,21 @@ func TestCheckAndResolveCyclicDependency_KeepsSmallerKey(t *testing.T) {
 		t.Fatalf("A->B should still exist, got count=%d", count)
 	}
 }
+
+func TestNormalizeFieldsForDB_NullPointsDefaultsToZero(t *testing.T) {
+	fields := map[string]any{
+		"title":  "synced issue",
+		"points": nil,
+	}
+	normalizeFieldsForDB("issues", fields, map[string]bool{"description": true})
+	got, ok := fields["points"].(int)
+	if !ok || got != 0 {
+		t.Fatalf("fields[points] = %#v, want int(0)", fields["points"])
+	}
+
+	other := map[string]any{"points": nil}
+	normalizeFieldsForDB("logs", other, nil)
+	if other["points"] != nil {
+		t.Fatalf("non-issues points should stay nil, got %#v", other["points"])
+	}
+}

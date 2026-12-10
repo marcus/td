@@ -161,12 +161,15 @@ deploy_remote() {
     local env=$1
     local build_flag=""
     [[ "${FORCE_BUILD:-}" == "1" ]] && build_flag="--build"
+    local remote_sudo=""
+    [[ "$DEPLOY_USER" != "root" ]] && remote_sudo="sudo"
+    local rsync_path="${remote_sudo:+sudo }rsync"
 
     log "Deploying to $env (${DEPLOY_USER}@${DEPLOY_HOST})..."
 
     # Sync source code (excluding sensitive/large files)
     log "Syncing source code..."
-    rsync -avz --delete \
+    rsync -avz --delete --rsync-path="$rsync_path" \
         --exclude '.git' \
         --exclude '.todos' \
         --exclude '/test/' \
@@ -183,14 +186,14 @@ deploy_remote() {
 
     # Copy environment file to server
     log "Syncing environment config..."
-    rsync -avz \
+    rsync -avz --rsync-path="$rsync_path" \
         "$SCRIPT_DIR/envs/.env.$env" \
         "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/deploy/envs/.env.$env"
 
     # Build and start on remote
     log "Building and starting on remote..."
     # shellcheck disable=SC2087
-    ssh "${DEPLOY_USER}@${DEPLOY_HOST}" << EOF
+    ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "${remote_sudo:+sudo }bash -s" << EOF
 # Without this, a failed build is masked by the prune/df commands below: the
 # heredoc's exit status is the last command's, so ssh returns 0, the outer
 # 'set -e' never trips, and the health check passes against the OLD container
@@ -242,16 +245,18 @@ Break-glass: set SYNC_LEGACY_DEVICE_AUTH=true in deploy/envs/.env.$env and redep
 
     if [[ "${TAIL_LOGS:-}" == "1" ]]; then
         ssh "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd ${DEPLOY_PATH}/deploy && docker compose -f docker-compose.yml -f compose/docker-compose.${env}.yml --env-file envs/.env.${env} logs -f td-sync"
+            "${remote_sudo:+sudo }bash -c 'cd ${DEPLOY_PATH}/deploy && docker compose -f docker-compose.yml -f compose/docker-compose.${env}.yml --env-file envs/.env.${env} logs -f td-sync'"
     fi
 }
 
 # Stop remote deployment
 stop_remote() {
     local env=$1
+    local remote_sudo=""
+    [[ "$DEPLOY_USER" != "root" ]] && remote_sudo="sudo"
     log "Stopping $env deployment..."
     ssh "${DEPLOY_USER}@${DEPLOY_HOST}" \
-        "cd ${DEPLOY_PATH}/deploy && docker compose -f docker-compose.yml -f compose/docker-compose.${env}.yml --env-file envs/.env.${env} down"
+        "${remote_sudo:+sudo }bash -c 'cd ${DEPLOY_PATH}/deploy && docker compose -f docker-compose.yml -f compose/docker-compose.${env}.yml --env-file envs/.env.${env} down'"
     log "Stopped"
 }
 
@@ -270,8 +275,10 @@ check_status() {
         echo "=== Health Check ==="
         curl -s "${SYNC_BASE_URL}/healthz" && echo "" || echo "Health check failed"
     else
+        local remote_sudo=""
+        [[ "$DEPLOY_USER" != "root" ]] && remote_sudo="sudo"
         # shellcheck disable=SC2087
-        ssh "${DEPLOY_USER}@${DEPLOY_HOST}" << EOF
+        ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "${remote_sudo:+sudo }bash -s" << EOF
 cd ${DEPLOY_PATH}/deploy
 echo "=== Container Status ==="
 docker compose -f docker-compose.yml -f compose/docker-compose.${env}.yml --env-file envs/.env.${env} ps

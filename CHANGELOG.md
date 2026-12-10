@@ -2,6 +2,13 @@
 
 All notable changes to td are documented in this file.
 
+## [v0.71.1] - 2026-12-09
+
+### Bug Fixes
+
+- **Defend `GetExtendedStats` and sync replay against `NULL` issue points (`td-627ca0`).** `internal/db/stats.go` now scans `points` via `sql.NullInt64` across oldest-open, newest, and last-closed issue queries so pre-fix synced rows with `NULL` points never fail scanning, and `internal/sync` normalizes `points: nil` to `0` on issue inserts/updates.
+- **Support non-root SSH with `sudo` in `deploy/deploy.sh`.** When `DEPLOY_USER` is not `root`, `td-sync` remote deploys now pass `--rsync-path="sudo rsync"` and run remote Docker Compose commands through `sudo`.
+
 ## [v0.71.0] - 2026-12-09
 
 ### CLI
